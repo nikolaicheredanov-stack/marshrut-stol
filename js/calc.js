@@ -1,4 +1,4 @@
-/* Расчёты: груз, лимиты, геометрия зон, метрики рейса, 2-opt, автоплан */
+/* Расчёты: груз, лимиты, геометрия зон, группировка точек, метрики рейса, 2-opt, автоплан */
 MS.calc=(function(){
 const {S,U}=MS,{num,fI,f1,hav,inG,rArea,feats,tm,cl}=U;
 const R=()=>S.rules;
@@ -23,6 +23,50 @@ function whInFeat(f){return S.warehouses.find(w=>MS.hasC(w)&&inG([w.lng,w.lat],f
 function layers(){const m=new Map();S.zones.forEach(z=>{const k=z.layerId||'solo';if(!m.has(k))m.set(k,{id:k,name:z.layerName||'Отдельные полигоны',zones:[]});m.get(k).zones.push(z)});
  const a=[...m.values()];a.forEach(l=>l.zones.sort((x,y)=>(x.fIndex??0)-(y.fIndex??0)||x.name.localeCompare(y.name,'ru')));return a.sort((x,y)=>x.name.localeCompare(y.name,'ru'))}
 const layerZones=id=>id==='solo'?S.zones.filter(z=>!z.layerId):S.zones.filter(z=>z.layerId===id);
+
+/* ── группировка работ в одной точке ── */
+const groupOn=()=>S.set.group!==false;
+const gkey=j=>MS.hasC(j)?(Math.round(j.lat*1e5)/1e5).toFixed(5)+','+(Math.round(j.lng*1e5)/1e5).toFixed(5):'solo:'+j.id;
+const atPoint=key=>S.jobs.filter(j=>gkey(j)===key);
+function gStats(g){
+ const js=g.jobs,n=js.length;
+ let pieces=0,pallets=0,weight=0,vw=0,charge=0,volume=0,del=0,pick=0,hv=false,sel=0,assigned=0,wFrom=null,wTo=null;
+ const clients=new Set(),vehicles=new Set(),docs=[],phones=new Set();
+ js.forEach(j=>{
+  pieces+=num(j.pieces);pallets+=num(j.pallets);weight+=num(j.weight);vw+=num(j.volWeight);charge+=chg(j);volume+=vol(j);
+  if(j.type==='delivery')del++;else pick++;
+  if(heavy(j))hv=true;
+  const c=j.client||j.contact;if(c)clients.add(c);
+  if(j.phone)phones.add(j.phone);
+  if(j.vehicleId){vehicles.add(j.vehicleId);assigned++}
+  docs.push(j.doc);
+  const a=tm(j.windowFrom),b=tm(j.windowTo);
+  if(a!=null)wFrom=wFrom==null?a:Math.min(wFrom,a);
+  if(b!=null)wTo=wTo==null?b:Math.max(wTo,b);
+  if(S.sel.has(j.id))sel++;
+ });
+ const mixed=del>0&&pick>0;
+ Object.assign(g,{n,pieces,pallets,weight,vw,charge,volume,del,pick,mixed,
+  type:mixed?'mixed':(del>0?'delivery':'pickup'),heavy:hv,
+  clients:[...clients],phones:[...phones],vehicles:[...vehicles],docs,
+  address:js[0].address,lat:js[0].lat,lng:js[0].lng,
+  wFrom,wTo,sel,assigned,free:n-assigned,
+  hasC:MS.hasC(js[0])});
+ g.zone=g.hasC?zoneOf(js[0]):null;
+ g.orders=g.vehicles.length===1?js.filter(j=>j.vehicleId===g.vehicles[0]).map(j=>ord(j)).filter(Boolean):[];
+ return g;
+}
+function groups(list,solo){
+ const m=new Map();
+ (list||S.jobs).forEach(j=>{
+  const k=solo?'solo:'+j.id:gkey(j);
+  let g=m.get(k);if(!g){g={key:k,jobs:[]};m.set(k,g)}
+  g.jobs.push(j);
+ });
+ return [...m.values()].map(gStats);
+}
+const multiCount=()=>groups(S.jobs.filter(MS.hasC)).filter(g=>g.n>1).length;
+
 function depot(v){let w=v.warehouseId?MS.wh(v.warehouseId):null;if(!w){const z=S.zones.find(z=>z.vehicleId===v.id&&z.warehouseId);if(z)w=MS.wh(z.warehouseId)}return MS.hasC(w)?w:null}
 const whZones=i=>S.zones.filter(z=>z.warehouseId===i),whVehs=i=>S.vehicles.filter(v=>v.warehouseId===i);
 const whStops=i=>whVehs(i).reduce((s,v)=>s+v.route.length,0);
@@ -63,7 +107,7 @@ async function unassign(ids){if(!MS.guard())return;const list=ids.map(MS.job).fi
  try{await MS.db.unassign(list.map(j=>j.id));MS.pushU('снятие с машин',bf);MS.db.log('plan',`Снято с машин: ${list.length}`);MS.toast(`Снято: ${list.length}`,'ok',{action:{label:'Отменить',fn:MS.undo}})}catch(e){MS.errT('Ошибка',e);await MS.db.load();MS.render()}}
 async function delJobs(ids){if(!MS.guard())return;const set=new Set(ids),n=S.jobs.filter(j=>set.has(j.id)).length;if(!n)return;
  const bf=MS.snap(['jobs'],{jobs:ids});S.vehicles.forEach(v=>v.route=v.route.filter(i=>!set.has(i)));S.jobs=S.jobs.filter(j=>!set.has(j.id));ids.forEach(i=>S.sel.delete(i));
- if(MS.tabs.plan&&MS.tabs.plan.drawerId()&&set.has(MS.tabs.plan.drawerId()))MS.tabs.plan.closeDrawer();
+ if(MS.tabs.plan&&MS.tabs.plan.closeIfAffected)MS.tabs.plan.closeIfAffected(ids);
  recompute();MS.render();
  try{await MS.db.delJobs(ids);MS.pushU('удаление работ',bf);MS.db.log('plan',`Удалено работ: ${n}`);MS.toast(`Удалено: ${n}`,'danger',{action:{label:'Отменить',fn:MS.undo}})}catch(e){MS.errT('Ошибка',e);await MS.db.load();MS.render()}}
 async function moveStop(vid,jid,dir){if(!MS.guard())return;const v=MS.veh(vid);if(!v)return;const i=v.route.indexOf(jid),k=i+dir;if(i<0||k<0||k>=v.route.length)return;
@@ -99,12 +143,12 @@ async function zoneAssign(i){if(!MS.guard())return;const z=S.zones.find(x=>x.id=
  const fr=jZone(z).filter(j=>!j.vehicleId),okj=fr.filter(j=>fits(v,j));
  if(!okj.length){MS.toast('Работы полигона не помещаются','warn');return}MS.geo.closePopups();await assign(okj.map(j=>j.id),v.id)}
 const shiftH=s=>{if(!s)return 0;const a=tm(s.s),b=tm(s.e);if(a==null||b==null)return 0;return((b-a+1440)%1440||720)/60};
-const wHours=w=>U.DAYS?0:0;
 const hours=w=>[0,1,2,3,4,5,6].reduce((s,i)=>s+shiftH((w.shifts||{})[i]),0);
 const worksOn=(w,d)=>!!(w.shifts||{})[d];
 const wStops=w=>S.vehicles.filter(v=>v.workerId===w.id).reduce((s,v)=>s+v.route.length,0);
 function capRow(l,v,c,u,o){return `<div class="lr ${o?'over':''}"><span>${l}</span><div class="lt"><div class="lf" style="width:${c>0?cl(v/c*100,0,100):(v?100:0)}%"></div></div><span class="lv">${u===' м³'?f1(v):fI(v)} / ${c>0?(u===' м³'?f1(c):fI(c)):'∞'}${u||''}</span></div>`}
 return{R,chg,vol,dims,heavy,metrics,areaCache,vOf,ord,vW,vDrv,vPh,inZone,zArea,zCen,jZone,zoneOf,whInFeat,layers,layerZones,
+ groupOn,gkey,atPoint,gStats,groups,multiCount,
  depot,whZones,whVehs,whStops,rStops,vLoad,fits,over,legs,fbMet,met,sig,recompute,anchor,mixOk,locAssign,assign,unassign,delJobs,
  moveStop,optimize,autoPlan,zoneAssign,shiftH,hours,worksOn,wStops,capRow};
 })();
