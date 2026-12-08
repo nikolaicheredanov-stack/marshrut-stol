@@ -1,54 +1,95 @@
-/* Вкладка «Планирование»: работы, фильтры, окна, тяжёлые, назначение, карточка, импорт, печать */
+/* Вкладка «Планирование»: работы, фильтры, окна, тяжёлые, назначение, карточка, импорт, экспорт, печать */
 (function(){
-const {S,U,D}=MS,{esc,num,fI,f1,fD,deb,cl,tm,mt,uid,ini}=U,C=MS.calc,ic=MS.ic;
-let drId=null,drNew=false,drU=false,drT=null,pend=null;
-const qDeb=deb(()=>{S.f.q=U.$('#q').value;U.$('#sclear').style.display=S.f.q?'block':'none';renderList();renderSel()},130);
-function visJobs(){const f=S.f,q=f.q.trim().toLowerCase();
- const arr=S.jobs.filter(j=>{if(f.type!=='all'&&j.type!==f.type)return false;
-  if(f.status==='free'&&j.vehicleId)return false;if(f.status==='assigned'&&!j.vehicleId)return false;
-  if(f.status==='nocoord'&&MS.hasC(j))return false;if(f.status==='pallet'&&num(j.pallets)<=0)return false;
-  if(f.vehicle!=='all'&&j.vehicleId!==f.vehicle)return false;if(S.set.heavy==='only'&&!C.heavy(j))return false;
-  if(f.twOn){const a=tm(j.windowFrom),b=tm(j.windowTo);if(a==null||b==null){if(!f.twNone)return false}else if(!(a<=f.twTo&&b>=f.twFrom))return false}
-  return !q||`${j.doc} ${j.client} ${j.contact} ${j.phone} ${j.address} ${j.cargo}`.toLowerCase().includes(q)});
- const c={doc:(a,b)=>a.doc.localeCompare(b.doc,'ru',{numeric:true}),client:(a,b)=>(a.client||'').localeCompare(b.client||'','ru'),
-  address:(a,b)=>a.address.localeCompare(b.address,'ru'),weight:(a,b)=>C.chg(b)-C.chg(a),pallets:(a,b)=>num(b.pallets)-num(a.pallets),
-  window:(a,b)=>(tm(a.windowFrom)??1e9)-(tm(b.windowFrom)??1e9)}[f.sort]||(()=>0);
- return arr.sort((a,b)=>c(a,b)*f.dir)}
+'use strict';
+const {S,U,D}=MS;
+const {$,$$,esc,num,fI,f1,fD,deb,cl,tm,mt,uid,dl,iso,dRu,tRu,shade}=U;
+const C=MS.calc,ic=MS.ic;
+let drId=null,drNew=false,drU=false,drT=null,pend=null,pSt={};
+
+/* ─────────── выборка работ ─────────── */
+function visJobs(){
+ const f=S.f,q=f.q.trim().toLowerCase();
+ const arr=S.jobs.filter(j=>{
+  if(f.type!=='all'&&j.type!==f.type)return false;
+  if(f.status==='free'&&j.vehicleId)return false;
+  if(f.status==='assigned'&&!j.vehicleId)return false;
+  if(f.status==='nocoord'&&MS.hasC(j))return false;
+  if(f.status==='pallet'&&num(j.pallets)<=0)return false;
+  if(f.vehicle!=='all'&&j.vehicleId!==f.vehicle)return false;
+  if(S.set.heavy==='only'&&!C.heavy(j))return false;
+  if(f.twOn){
+   const a=tm(j.windowFrom),b=tm(j.windowTo);
+   if(a==null||b==null){if(!f.twNone)return false}
+   else if(!(a<=f.twTo&&b>=f.twFrom))return false;
+  }
+  if(q&&!(`${j.doc} ${j.client} ${j.contact} ${j.phone} ${j.address} ${j.cargo}`.toLowerCase().includes(q)))return false;
+  return true;
+ });
+ const cmp={
+  doc:(a,b)=>a.doc.localeCompare(b.doc,'ru',{numeric:true}),
+  client:(a,b)=>(a.client||'').localeCompare(b.client||'','ru'),
+  address:(a,b)=>a.address.localeCompare(b.address,'ru'),
+  weight:(a,b)=>C.chg(b)-C.chg(a),
+  pallets:(a,b)=>num(b.pallets)-num(a.pallets),
+  window:(a,b)=>(tm(a.windowFrom)??1e9)-(tm(b.windowFrom)??1e9)
+ }[f.sort]||(()=>0);
+ return arr.sort((a,b)=>cmp(a,b)*f.dir);
+}
+
+/* ─────────── каркас вкладки ─────────── */
 function mount(sec){
  sec.innerHTML=`
- <div id="ptb"><button class="btn btn-sm btn-ghost ptg" id="jtg" data-action="panel-jobs">${ic('box',15)}</button>
+ <div id="ptb">
+  <button class="btn btn-sm btn-ghost ptg" id="jtg" data-action="panel-jobs">${ic('box',15)}</button>
   <button class="btn btn-sm btn-ghost ptg" id="ftg" data-action="panel-fleet">${ic('truck',15)}</button>
   <div id="stats"></div>
-  <div id="pact"><button class="btn btn-sm" data-action="open-import" data-edit id="btnImp">${ic('upload',14)}<span>Импорт</span></button>
+  <div id="pact">
+   <button class="btn btn-sm" data-action="open-import" data-edit id="btnImp">${ic('upload',14)}<span>Импорт</span></button>
    <button class="btn btn-sm btn-cyan" data-action="load-geojson" data-edit>${ic('poly',14)}<span>GeoJSON</span></button>
    <button class="btn btn-sm btn-violet" data-action="autoplan" data-edit id="btnAuto">${ic('wand',14)}<span>Автоплан</span></button>
    <button class="btn btn-sm btn-primary" data-action="open-print">${ic('printer',14)}<span>Печать</span></button>
-   <button class="btn btn-sm btn-icon btn-ghost" data-action="menu">${ic('more',16)}</button></div></div>
+   <button class="btn btn-sm btn-icon btn-ghost" data-action="menu">${ic('more',16)}</button>
+  </div>
+ </div>
  <div id="app">
   <aside class="panel" id="jobs">
-   <div class="phead"><span class="ptitle">Работы</span><span class="cpill" id="jcount">0</span><button class="btn btn-icon btn-sm" data-action="add-job" data-edit>${ic('plus',15)}</button></div>
+   <div class="phead"><span class="ptitle">Работы</span><span class="cpill" id="jcount">0</span>
+    <button class="btn btn-icon btn-sm" data-action="add-job" data-edit title="Добавить работу">${ic('plus',15)}</button></div>
    <div class="filters">
-    <div class="swrap">${ic('search',15)}<input type="search" id="q" data-input="q" placeholder="Поиск: документ, клиент, адрес, товар…"><button id="sclear" data-action="search-clear">${ic('x',13)}</button></div>
-    <div class="heavy"><span class="hv-t">Тяжёлые работы <b id="hvN">0</b></span><span class="hv-b">
-     <button class="hvb" data-action="heavy-mode" data-m="hide">Скрыть с карты</button><button class="hvb" data-action="heavy-mode" data-m="only">Только они</button><button class="hvb on" data-action="heavy-mode" data-m="all">Показать все</button></span></div>
-    <div class="frow"><select data-filter="type" id="fType"><option value="all">Все типы</option><option value="delivery">↓ Накладные</option><option value="pickup">↑ Сборы</option></select>
-     <select data-filter="status" id="fStatus"><option value="all">Все статусы</option><option value="free">Не назначенные</option><option value="assigned">Назначенные</option><option value="nocoord">Без координат</option><option value="pallet">С паллетами</option></select></div>
-    <div class="frow3"><select data-filter="sort" id="fSort"><option value="doc">По документу</option><option value="client">По клиенту</option><option value="address">По адресу</option><option value="weight">По весу</option><option value="window">По окну</option><option value="pallets">По паллетам</option></select>
-     <select data-filter="vehicle" id="fVeh"></select><button class="btn btn-sm" id="sdir" data-action="sort-dir"></button></div>
-    <div class="twin"><span class="tw-t">${ic('clock',12)} Окно</span><input type="time" id="twFrom" value="00:00" step="900"><span style="color:var(--ink4)">—</span><input type="time" id="twTo" value="23:59" step="900">
-     <label><input type="checkbox" id="twNone" checked> без окна</label><button class="btn btn-xs btn-primary" data-action="time-apply">ОК</button><button class="btn btn-xs btn-ghost" data-action="time-reset">Сброс</button></div>
+    <div class="swrap">${ic('search',15)}<input type="search" id="q" data-input="q" placeholder="Поиск: документ, клиент, адрес, товар…"><button id="sclear" data-action="search-clear" title="Очистить">${ic('x',13)}</button></div>
+    <div class="heavy"><span class="hv-t">${ic('weight',12)} Тяжёлые <b id="hvN">0</b></span>
+     <span class="hv-b">
+      <button class="hvb" data-action="heavy-mode" data-m="hide" title="Скрыть тяжёлые точки с карты">Скрыть с карты</button>
+      <button class="hvb" data-action="heavy-mode" data-m="only" title="Показать только тяжёлые">Только они</button>
+      <button class="hvb on" data-action="heavy-mode" data-m="all">Показать все</button>
+     </span></div>
+    <div class="frow">
+     <select data-filter="type" id="fType"><option value="all">Все типы</option><option value="delivery">↓ Накладные</option><option value="pickup">↑ Сборы</option></select>
+     <select data-filter="status" id="fStatus"><option value="all">Все статусы</option><option value="free">Не назначенные</option><option value="assigned">Назначенные</option><option value="nocoord">Без координат</option><option value="pallet">С паллетами</option></select>
+    </div>
+    <div class="frow3">
+     <select data-filter="sort" id="fSort"><option value="doc">По документу</option><option value="client">По клиенту</option><option value="address">По адресу</option><option value="weight">По весу</option><option value="window">По окну</option><option value="pallets">По паллетам</option></select>
+     <select data-filter="vehicle" id="fVeh"></select>
+     <button class="btn btn-sm" id="sdir" data-action="sort-dir" title="Направление сортировки"></button>
+    </div>
+    <div class="twin"><span class="tw-t">${ic('clock',12)} Окно</span>
+     <input type="time" id="twFrom" value="00:00" step="900"><span style="color:var(--ink4)">—</span><input type="time" id="twTo" value="23:59" step="900">
+     <label><input type="checkbox" id="twNone" checked> без окна</label>
+     <button class="btn btn-xs btn-primary" data-action="time-apply">ОК</button>
+     <button class="btn btn-xs btn-ghost" data-action="time-reset">Сброс</button></div>
     <div id="views"><button class="btn btn-sm btn-ghost" data-action="view-save-open">${ic('bookmark',12)} Вид</button></div>
     <div id="vpop"><input type="text" id="vname" maxlength="24" placeholder="Название вида…"><button class="btn btn-sm btn-primary" data-action="view-save-confirm">ОК</button></div>
    </div>
    <div class="ltools"><input type="checkbox" id="selAll" data-change="sel-all"><span>Выбрать все видимые</span><span style="margin-left:auto" id="vcount" class="mono"></span></div>
    <div id="bulk"><span class="bn2" id="bcount"></span><select id="asgP"></select>
-    <button class="btn btn-sm btn-primary" data-action="bulk-assign" data-src="p" data-edit>→</button>
+    <button class="btn btn-sm btn-primary" data-action="bulk-assign" data-src="p" data-edit title="Назначить">→</button>
     <button class="btn btn-sm btn-ghost" data-action="bulk-unassign" data-edit>Снять</button>
-    <button class="btn btn-sm btn-ghost" data-action="sel-clear">✕</button></div>
+    <button class="btn btn-sm btn-ghost" data-action="sel-clear" title="Сбросить выбор">✕</button></div>
    <div id="jlist"></div>
    <div id="jfoot"><span id="saveState">—</span><button class="btn btn-sm" id="gchip" data-action="geocode-all" data-edit></button></div>
   </aside>
-  <section id="mwrap"><div id="map"></div>
+  <section id="mwrap">
+   <div id="map"></div>
    <div id="mfall"><div style="font-size:34px">🗺</div><b style="color:var(--ink2)">Карта недоступна</b><p style="max-width:300px;font-size:11.5px">Leaflet не загрузился. Список, назначение и печать работают.</p></div>
    <div id="mtb" class="mov"></div><div id="bmpop" class="mov"></div>
    <div id="hint" class="mov">${ic('info',14)}<span>Наведение — данные · клик — выбрать · <kbd>R</kbd> рамка · <kbd>L</kbd> лассо</span><button class="btn btn-icon btn-sm btn-ghost" data-action="hint-close">✕</button></div>
@@ -56,7 +97,7 @@ function mount(sec){
    <div id="sbar" class="mov"><span class="sn" id="scount"></span><span class="sm" id="smeta"></span><select id="asgM"></select>
     <button class="btn btn-sm btn-primary" data-action="bulk-assign" data-src="m" data-edit>Назначить</button>
     <button class="btn btn-sm btn-ghost" data-action="bulk-unassign" data-edit>Снять</button>
-    <button class="btn btn-sm btn-danger" data-action="bulk-delete" data-edit>${ic('trash',13)}</button>
+    <button class="btn btn-sm btn-danger" data-action="bulk-delete" data-edit title="Удалить выбранные">${ic('trash',13)}</button>
     <button class="btn btn-sm btn-ghost" data-action="sel-clear">✕</button></div>
    <div id="legend" class="mov">
     <div class="lgr"><span class="lgw"></span> Склад · начало рейса</div>
@@ -67,401 +108,951 @@ function mount(sec){
     <div class="lgr"><span class="lgz"></span> Полигон · имя из description</div>
     <div class="lgr lgp" id="prov"><i class="pvd load"></i> MapTiler…</div></div>
    <div id="coords" class="mov mono">55.751244, 37.618423</div>
-   <div id="mdrop"><span>Отпустите файл — загрузим полигоны GeoJSON</span></div></section>
-  <aside class="panel" id="fleet"><div class="phead"><span class="ptitle">Машины и курьеры</span><span class="cpill" id="fcount">0</span>
-    <button class="btn btn-icon btn-sm" data-action="veh-new" data-edit>${ic('plus',15)}</button></div>
-   <div id="fscroll"><div id="vlist" style="display:flex;flex-direction:column;gap:10px"></div>
+   <div id="mdrop"><span>Отпустите файл — загрузим полигоны GeoJSON</span></div>
+  </section>
+  <aside class="panel" id="fleet">
+   <div class="phead"><span class="ptitle">Машины и курьеры</span><span class="cpill" id="fcount">0</span>
+    <button class="btn btn-icon btn-sm" data-action="veh-new" data-edit title="Добавить машину">${ic('plus',15)}</button></div>
+   <div id="fscroll">
+    <div id="vlist" style="display:flex;flex-direction:column;gap:10px"></div>
     <div class="zhead"><span class="ptitle">Полигоны зон</span><button class="btn btn-xs btn-ghost" data-action="tab" data-tab="rules" style="margin-left:auto">Правила</button></div>
-    <div id="zlist" style="display:flex;flex-direction:column;gap:7px"></div></div></aside>
+    <div id="zlist" style="display:flex;flex-direction:column;gap:7px"></div>
+   </div>
+  </aside>
  </div>`;
+
  MS.geo.init();
- if(S.set.hint)U.$('#hint').classList.add('hide');
- U.$('#fJobs').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importFile(f)});
- U.$('#fProj').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
-  const r=new FileReader();r.onload=()=>{try{loadProj(JSON.parse(String(r.result)))}catch(_){MS.toast('Некорректный файл','danger')}};r.readAsText(f)});
+ if(S.set.hint)$('#hint').classList.add('hide');
+
+ $('#fJobs').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importFile(f)});
+ $('#fProj').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  const r=new FileReader();r.onload=()=>{try{loadProj(JSON.parse(String(r.result)))}catch(_){MS.toast('Некорректный файл проекта','danger')}};r.readAsText(f)});
+ /* GeoJSON слушает вкладка «Правила»; пока она не собрана — обрабатываем здесь */
+ $('#fGeo').addEventListener('change',e=>{
+  if(MS.defs.rules&&MS.defs.rules.built)return;
+  const f=e.target.files[0];e.target.value='';if(f)MS.tabs.rules.loadGeo(f)});
+
  initDnd();
 }
-let pSt={};
-function renderStats(){const t=S.jobs.length,a=S.jobs.filter(j=>j.vehicleId).length,pa=S.jobs.reduce((s,j)=>s+num(j.pallets),0),
- w=S.jobs.reduce((s,j)=>s+num(j.weight),0),km=S.vehicles.reduce((s,v)=>s+(C.met(v).km||0),0),hv=S.jobs.filter(C.heavy).length;
- const it=[{k:'t',c:'',i:'box',h:`Всего <b>${t}</b>`},{k:'a',c:'d',i:'route',h:`Назначено <b>${a}/${t}</b>`},{k:'f',c:'f',i:'zap',h:`Свободно <b>${t-a}</b>`},
- {k:'h',c:'h',i:'weight',h:`Тяжёлые <b>${hv}</b>`},{k:'w',c:'w',i:'poly',h:`Полигоны <b>${S.zones.length}</b>`},
- {k:'p',c:'p',i:'pallet',h:`Паллеты <b>${fI(pa)}</b>`},{k:'m',c:'m',i:'truck',h:`Вес <b>${f1(w/1000)} т</b>`},{k:'k',c:'k',i:'clock',h:`План <b>${fI(km)} км</b>`}];
- U.$('#stats').innerHTML=it.map(x=>`<span class="stat ${x.c} ${pSt[x.k]!==undefined&&pSt[x.k]!==x.h?'bump':''}">${ic(x.i,13)} ${x.h}</span>`).join('');
- it.forEach(x=>pSt[x.k]=x.h);U.$('#hvN').textContent=hv;
- U.$$('.hvb').forEach(b=>b.classList.toggle('on',b.dataset.m===S.set.heavy));
- U.$('#jtg').innerHTML=`${ic('box',15)} <span class="bn">${S.jobs.filter(j=>!j.vehicleId).length}</span>`;
- U.$('#ftg').innerHTML=`${ic('truck',15)} <span class="bn">${S.vehicles.length}</span>`}
-function renderList(){const arr=visJobs();U.$('#jcount').textContent=S.jobs.length;
- U.$('#vcount').textContent=arr.length===S.jobs.length?'':arr.length+' из '+S.jobs.length;const b=U.$('#jlist');
- if(!S.jobs.length){b.innerHTML=`<div class="empty">${ic('box',44)}<b>Работ нет</b><p>Загрузите файл с накладными и заказами.</p>${MS.edit()?`<button class="btn btn-primary" data-action="open-import">${ic('upload',15)} Импорт</button>`:''}</div>`;return}
- if(!arr.length){b.innerHTML=`<div class="empty">${ic('search',36)}<b>Ничего не найдено</b><button class="btn btn-ghost btn-sm" data-action="filters-reset">Сбросить фильтры</button></div>`;return}
- b.innerHTML=arr.map(j=>{const v=C.vOf(j),s=S.sel.has(j.id);
-  return `<div class="job ${s?'sel':''} ${C.heavy(j)?'hv':''}" data-id="${j.id}" data-action="row-sel" draggable="${MS.edit()}">
-  <input type="checkbox" data-change="sel-check" data-id="${j.id}" ${s?'checked':''}><span class="jt ${j.type}">${D.TYPE[j.type].g}</span>
-  <div class="jm"><div class="jl1"><span class="jd">${esc(j.doc)}</span>${v?`<span class="jv" style="--vc:${v.color}"><i></i>№${C.ord(j)}</span>`:''}${j.windowFrom?`<span class="jw">${esc(j.windowFrom)}–${esc(j.windowTo)}</span>`:''}${!MS.hasC(j)?'<span class="jnc">нет коорд.</span>':''}</div>
-  <div class="jcl">${esc(j.client||j.contact||'—')}</div><div class="ja">${esc(j.address)}</div>
-  <div class="jmt">${fI(j.pieces)} мест · ${fI(j.pallets)} пал · ${fI(j.weight)} кг${C.vol(j)?` · ${f1(C.vol(j))} м³`:''}</div></div>
-  <button class="btn btn-icon btn-sm btn-ghost jo" data-action="open-job" data-id="${j.id}">${ic('pen',13)}</button></div>`}).join('')}
-function depRow(v){const d=C.depot(v);
- if(d)return `<li class="stop dep"><span class="grip">${ic('home',13)}</span><span class="sn2">С</span><div class="sm2" data-action="wh-edit" data-id="${d.id}"><b>СКЛАД · СТАРТ${d.status==='closed'?' <span class="pill danger">закрыт</span>':''}</b><small>${esc(d.name)} · ${esc(d.hours||'')}</small></div></li>`;
- return `<li class="stop nowh"><span class="grip">${ic('alert',13)}</span><span class="sn2">!</span><div class="sm2"><b>СКЛАД НЕ ЗАДАН</b><small>Рейс начнётся с первой точки</small></div>${MS.edit()?`<button class="btn btn-xs" data-action="veh-edit" data-id="${v.id}">Задать</button>`:''}</li>`}
-function mText(v){const st=C.rStops(v),d=C.depot(v),m=C.met(v);if(!v.route.length)return '<span class="est">нет точек</span>';
- const a=m.src!=='osrm';return `${d?ic('home',13):''}${ic('route',13)} ${a?'≈ ':''}${f1(m.km)} км ${ic('clock',13)} ${a?'~ ':''}${fD(m.min)} <span class="est">· ${v.route.length} тчк${C.R().returnWh&&d?' · возврат':''}</span>`}
-function renderFleet(){U.$('#fcount').textContent=S.vehicles.length;const b=U.$('#vlist');
- if(!S.vehicles.length){b.innerHTML=`<div class="empty">${ic('truck',40)}<b>Нет машин</b>${MS.edit()?`<button class="btn btn-primary btn-sm" data-action="veh-new">${ic('plus',13)} Добавить</button>`:''}</div>`;return}
- b.innerHTML=S.vehicles.map(v=>{const L=C.vLoad(v),ov=C.over(v),st=v.route.map(MS.job).filter(Boolean);
- return `<section class="veh ${v.expanded?'':'closed'}" style="--vc:${v.color}" data-id="${v.id}">
-  <header class="vhead" data-action="veh-expand" data-id="${v.id}"><span class="vdot"></span>
-   <div class="vn"><b>${esc(v.name)} ${ov.length?'<span class="ovp">лимит</span>':''}${v.status!=='active'?` <span class="pill ${D.VST[v.status].c}">${D.VST[v.status].l}</span>`:''}</b>
-   <small>${esc(C.vDrv(v))}${C.depot(v)?' · '+esc(C.depot(v).name.split('·')[0].trim()):' · склад не задан'}</small></div>
-   <div class="va"><button class="btn btn-icon btn-sm" data-action="veh-eye" data-id="${v.id}">${ic(v.showRoute?'eye':'eyeoff',14)}</button>
-    <button class="btn btn-icon btn-sm" data-action="veh-edit" data-id="${v.id}" data-edit>${ic('pen',14)}</button>
-    <button class="btn btn-icon btn-sm" data-action="veh-delete" data-id="${v.id}" data-edit>${ic('trash',14)}</button>
-    <button class="btn btn-icon btn-sm chev" data-action="veh-expand" data-id="${v.id}">${ic('chevd',14)}</button></div></header>
-  <div class="vbody"><div class="vload">${C.capRow('Места',L.pieces,v.capPieces,'',v.capPieces>0&&L.pieces>v.capPieces)}${C.capRow('Паллеты',L.pallets,v.capPallets,'',v.capPallets>0&&L.pallets>v.capPallets)}${C.capRow('Вес расч.',L.charge,v.capWeight,' кг',v.capWeight>0&&L.charge>v.capWeight)}${v.capVolume>0?C.capRow('Объём',L.volume,v.capVolume,' м³',L.volume>v.capVolume):''}</div>
-  <div class="vmet">${mText(v)}</div>
-  <ol class="vr" data-veh="${v.id}">${depRow(v)}${st.map((j,i)=>`<li class="stop" draggable="${MS.edit()}" data-job="${j.id}" data-veh="${v.id}">
-   <span class="grip">${ic('grip',13)}</span><span class="sn2">${i+1}</span>
-   <div class="sm2" data-action="open-job" data-id="${j.id}"><b><span class="jt ${j.type}" style="width:16px;height:16px;font-size:10px">${D.TYPE[j.type].g}</span>${esc(j.doc)}${C.heavy(j)?` <span class="pill danger">${fI(j.weight)}кг</span>`:''}${j.windowFrom?` <span class="jw">${esc(j.windowFrom)}</span>`:''}</b><small>${esc(j.client||j.address)}</small></div>
-   <span class="snav"><button data-action="stop-up" data-veh="${v.id}" data-job="${j.id}" data-edit>▲</button><button data-action="stop-down" data-veh="${v.id}" data-job="${j.id}" data-edit>▼</button></span>
-   <button class="btn btn-icon btn-sm btn-ghost sx" data-action="stop-remove" data-veh="${v.id}" data-job="${j.id}" data-edit>${ic('x',12)}</button></li>`).join('')}
-   ${!st.length?'<li class="vre">Перетащите работы сюда<br>или выделите точки на карте</li>':''}</ol>
-  <div class="vfoot"><button class="btn btn-sm btn-violet" data-action="veh-opt" data-id="${v.id}" data-edit>${ic('wand',13)} Оптимизировать</button>
-   <button class="btn btn-sm" data-action="veh-fit" data-id="${v.id}">${ic('fit',13)} На карте</button>
-   <button class="btn btn-sm" data-action="veh-print" data-id="${v.id}">${ic('printer',13)} Лист</button></div></div></section>`}).join('')}
-function renderZones(){const b=U.$('#zlist');
- if(!S.zones.length){b.innerHTML=`<div class="ze">${ic('poly',26)}<span>Полигоны не загружены.</span><button class="btn btn-sm btn-cyan" data-action="tab" data-tab="rules">${ic('rules',13)} Правила и зоны</button></div>`;return}
- b.innerHTML=S.zones.map(z=>{const ins=C.jZone(z),fr=ins.filter(j=>!j.vehicleId).length,w=z.warehouseId?MS.wh(z.warehouseId):null;
- return `<div class="zrow ${z.visible===false?'off':''}" style="--zc:${z.color}"><button class="btn btn-icon btn-sm btn-ghost" data-action="zone-eye" data-id="${z.id}">${ic(z.visible===false?'eyeoff':'eye',14)}</button>
-  <div class="zn" data-action="zone-fit" data-id="${z.id}" title="${esc(z.name)}"><b>${esc(z.name)}</b><small><b>${ins.length}</b> работ · ${fr} своб.${w?' · '+esc(w.name.split('·')[0].trim()):' · склад не задан'}</small></div>
-  <div class="zc"><select data-zwh="${z.id}" ${MS.edit()&&S.cap.zoneWh?'':'disabled'}><option value="">Склад…</option>${S.warehouses.map(x=>`<option value="${x.id}" ${z.warehouseId===x.id?'selected':''}>${esc(x.name.split('·')[0].trim())}</option>`).join('')}</select>
-  <select data-zv="${z.id}" ${MS.edit()?'':'disabled'}><option value="">Курьер…</option>${S.vehicles.map(v=>`<option value="${v.id}" ${z.vehicleId===v.id?'selected':''}>${esc(C.vDrv(v))}</option>`).join('')}</select></div></div>`}).join('')}
-function renderViews(){const r=U.$('#views');r.querySelectorAll('.vchip').forEach(c=>c.remove());const btn=r.querySelector('button');
- S.views.forEach(v=>{const c=document.createElement('span');c.className='vchip'+(JSON.stringify(v.f)===JSON.stringify(S.f)?' on':'');
-  c.innerHTML=`<span data-action="view-apply" data-id="${v.id}">${ic('bookmark',11)} ${esc(v.name)}</span><span class="vx" data-action="view-del" data-id="${v.id}">✕</span>`;r.insertBefore(c,btn)})}
-function renderSel(){const n=S.sel.size;U.$$('#jlist .job').forEach(e=>{const on=S.sel.has(e.dataset.id);e.classList.toggle('sel',on);const c=e.querySelector('input');if(c)c.checked=on});
- const vis=visJobs(),sv=vis.filter(j=>S.sel.has(j.id)).length,a=U.$('#selAll');a.checked=vis.length>0&&sv===vis.length;a.indeterminate=sv>0&&sv<vis.length;
+
+/* ─────────── рендер ─────────── */
+function renderStats(){
+ const t=S.jobs.length,a=S.jobs.filter(j=>j.vehicleId).length,
+  pa=S.jobs.reduce((s,j)=>s+num(j.pallets),0),w=S.jobs.reduce((s,j)=>s+num(j.weight),0),
+  km=S.vehicles.reduce((s,v)=>s+(C.met(v).km||0),0),hv=S.jobs.filter(C.heavy).length;
+ const it=[
+  {k:'t',c:'',i:'box',h:`Всего <b>${t}</b>`},
+  {k:'a',c:'d',i:'route',h:`Назначено <b>${a}/${t}</b>`},
+  {k:'f',c:'f',i:'zap',h:`Свободно <b>${t-a}</b>`},
+  {k:'h',c:'h',i:'weight',h:`Тяжёлые <b>${hv}</b>`},
+  {k:'w',c:'w',i:'poly',h:`Полигоны <b>${S.zones.length}</b>`},
+  {k:'p',c:'p',i:'pallet',h:`Паллеты <b>${fI(pa)}</b>`},
+  {k:'m',c:'m',i:'truck',h:`Вес <b>${f1(w/1000)} т</b>`},
+  {k:'k',c:'k',i:'clock',h:`План <b>${fI(km)} км</b>`}];
+ $('#stats').innerHTML=it.map(x=>`<span class="stat ${x.c} ${pSt[x.k]!==undefined&&pSt[x.k]!==x.h?'bump':''}">${ic(x.i,13)} ${x.h}</span>`).join('');
+ it.forEach(x=>{pSt[x.k]=x.h});
+ $('#hvN').textContent=hv;
+ $$('.hvb').forEach(b=>b.classList.toggle('on',b.dataset.m===S.set.heavy));
+ $('#jtg').innerHTML=`${ic('box',15)} <span class="bn">${S.jobs.filter(j=>!j.vehicleId).length}</span>`;
+ $('#ftg').innerHTML=`${ic('truck',15)} <span class="bn">${S.vehicles.length}</span>`;
+}
+
+function renderList(){
+ const arr=visJobs();
+ $('#jcount').textContent=S.jobs.length;
+ $('#vcount').textContent=arr.length===S.jobs.length?'':arr.length+' из '+S.jobs.length;
+ const b=$('#jlist');
+ if(!S.jobs.length){
+  b.innerHTML=`<div class="empty">${ic('box',44)}<b>Работ нет</b><p>Загрузите файл с накладными и заказами — точки появятся на карте.</p>${MS.edit()?`<button class="btn btn-primary" data-action="open-import">${ic('upload',15)} Импорт работ</button><button class="btn btn-ghost btn-sm" data-action="exp-tpl">${ic('file',13)} Шаблон CSV</button>`:''}</div>`;
+  return;
+ }
+ if(!arr.length){
+  b.innerHTML=`<div class="empty">${ic('search',36)}<b>Ничего не найдено</b><p>Измените поиск или фильтры.</p><button class="btn btn-ghost btn-sm" data-action="filters-reset">Сбросить фильтры</button></div>`;
+  return;
+ }
+ b.innerHTML=arr.map(j=>{
+  const v=C.vOf(j),s=S.sel.has(j.id);
+  return `<div class="job ${s?'sel':''} ${C.heavy(j)?'hv':''}" data-id="${j.id}" data-action="row-sel" draggable="${MS.edit()}" title="Клик — выбрать · двойной — карточка">
+   <input type="checkbox" data-change="sel-check" data-id="${j.id}" ${s?'checked':''}>
+   <span class="jt ${j.type}" title="${D.TYPE[j.type].l}">${D.TYPE[j.type].g}</span>
+   <div class="jm">
+    <div class="jl1"><span class="jd">${esc(j.doc)}</span>
+     ${v?`<span class="jv" style="--vc:${v.color}" title="${esc(v.name)}"><i></i>№${C.ord(j)}</span>`:''}
+     ${j.windowFrom?`<span class="jw">${esc(j.windowFrom)}–${esc(j.windowTo)}</span>`:''}
+     ${!MS.hasC(j)?'<span class="jnc">нет коорд.</span>':''}</div>
+    <div class="jcl">${esc(j.client||j.contact||'—')}</div>
+    <div class="ja">${esc(j.address)}</div>
+    <div class="jmt">${fI(j.pieces)} мест · ${fI(j.pallets)} пал · ${fI(j.weight)} кг${C.vol(j)?` · ${f1(C.vol(j))} м³`:''}</div>
+   </div>
+   <button class="btn btn-icon btn-sm btn-ghost jo" data-action="open-job" data-id="${j.id}" title="Карточка">${ic('pen',13)}</button>
+  </div>`;
+ }).join('');
+}
+
+function depRow(v){
+ const d=C.depot(v);
+ if(d)return `<li class="stop dep"><span class="grip">${ic('home',13)}</span><span class="sn2">С</span>
+  <div class="sm2" data-action="wh-edit" data-id="${d.id}"><b>СКЛАД · СТАРТ${d.status==='closed'?' <span class="pill danger">закрыт</span>':''}</b><small>${esc(d.name)} · ${esc(d.hours||'график не задан')}</small></div></li>`;
+ return `<li class="stop nowh"><span class="grip">${ic('alert',13)}</span><span class="sn2">!</span>
+  <div class="sm2"><b>СКЛАД НЕ ЗАДАН</b><small>Рейс начнётся с первой точки</small></div>
+  ${MS.edit()?`<button class="btn btn-xs" data-action="veh-edit" data-id="${v.id}">Задать</button>`:''}</li>`;
+}
+
+function mText(v){
+ const st=C.rStops(v),d=C.depot(v),m=C.met(v);
+ if(!v.route.length)return '<span class="est">нет точек</span>';
+ const a=m.src!=='osrm';
+ return `${d?ic('home',13):''}${ic('route',13)} ${a?'≈ ':''}${f1(m.km)} км ${ic('clock',13)} ${a?'~ ':''}${fD(m.min)} <span class="est">· ${v.route.length} тчк${C.R().returnWh&&d?' · возврат':''}</span>`;
+}
+
+function renderFleet(){
+ $('#fcount').textContent=S.vehicles.length;
+ const b=$('#vlist');
+ if(!S.vehicles.length){
+  b.innerHTML=`<div class="empty">${ic('truck',40)}<b>Нет машин</b><p>Добавьте машину или курьера.</p>${MS.edit()?`<button class="btn btn-primary btn-sm" data-action="veh-new">${ic('plus',13)} Добавить</button>`:''}</div>`;
+  return;
+ }
+ b.innerHTML=S.vehicles.map(v=>{
+  const L=C.vLoad(v),ov=C.over(v),st=v.route.map(MS.job).filter(Boolean),d=C.depot(v);
+  return `<section class="veh ${v.expanded?'':'closed'}" style="--vc:${v.color}" data-id="${v.id}">
+   <header class="vhead" data-action="veh-expand" data-id="${v.id}" title="Развернуть · сюда можно бросить работы">
+    <span class="vdot"></span>
+    <div class="vn"><b>${esc(v.name)} ${ov.length?'<span class="ovp">лимит</span>':''}${v.status!=='active'?` <span class="pill ${D.VST[v.status].c}">${D.VST[v.status].l}</span>`:''}</b>
+     <small>${esc(C.vDrv(v))}${d?' · '+esc(d.name.split('·')[0].trim()):' · склад не задан'}</small></div>
+    <div class="va">
+     <button class="btn btn-icon btn-sm" data-action="veh-eye" data-id="${v.id}" title="${v.showRoute?'Скрыть':'Показать'} маршрут">${ic(v.showRoute?'eye':'eyeoff',14)}</button>
+     <button class="btn btn-icon btn-sm" data-action="veh-edit" data-id="${v.id}" data-edit title="Изменить">${ic('pen',14)}</button>
+     <button class="btn btn-icon btn-sm" data-action="veh-delete" data-id="${v.id}" data-edit title="Удалить">${ic('trash',14)}</button>
+     <button class="btn btn-icon btn-sm chev" data-action="veh-expand" data-id="${v.id}">${ic('chevd',14)}</button>
+    </div></header>
+   <div class="vbody">
+    <div class="vload">
+     ${C.capRow('Места',L.pieces,v.capPieces,'',v.capPieces>0&&L.pieces>v.capPieces)}
+     ${C.capRow('Паллеты',L.pallets,v.capPallets,'',v.capPallets>0&&L.pallets>v.capPallets)}
+     ${C.capRow('Вес расч.',L.charge,v.capWeight,' кг',v.capWeight>0&&L.charge>v.capWeight)}
+     ${v.capVolume>0?C.capRow('Объём',L.volume,v.capVolume,' м³',L.volume>v.capVolume):''}
+    </div>
+    <div class="vmet">${mText(v)}</div>
+    <ol class="vr" data-veh="${v.id}">${depRow(v)}${st.map((j,i)=>`
+     <li class="stop" draggable="${MS.edit()}" data-job="${j.id}" data-veh="${v.id}">
+      <span class="grip">${ic('grip',13)}</span><span class="sn2">${i+1}</span>
+      <div class="sm2" data-action="open-job" data-id="${j.id}">
+       <b><span class="jt ${j.type}" style="width:16px;height:16px;font-size:10px">${D.TYPE[j.type].g}</span>${esc(j.doc)}${C.heavy(j)?` <span class="pill danger">${fI(j.weight)}кг</span>`:''}${j.windowFrom?` <span class="jw">${esc(j.windowFrom)}</span>`:''}</b>
+       <small>${esc(j.client||j.address)}</small></div>
+      <span class="snav"><button data-action="stop-up" data-veh="${v.id}" data-job="${j.id}" data-edit title="Выше">▲</button><button data-action="stop-down" data-veh="${v.id}" data-job="${j.id}" data-edit title="Ниже">▼</button></span>
+      <button class="btn btn-icon btn-sm btn-ghost sx" data-action="stop-remove" data-veh="${v.id}" data-job="${j.id}" data-edit title="Снять">${ic('x',12)}</button>
+     </li>`).join('')}
+     ${!st.length?'<li class="vre">Перетащите работы сюда<br>или выделите точки на карте</li>':''}</ol>
+    <div class="vfoot">
+     <button class="btn btn-sm btn-violet" data-action="veh-opt" data-id="${v.id}" data-edit>${ic('wand',13)} Оптимизировать</button>
+     <button class="btn btn-sm" data-action="veh-fit" data-id="${v.id}">${ic('fit',13)} На карте</button>
+     <button class="btn btn-sm" data-action="veh-print" data-id="${v.id}">${ic('printer',13)} Лист</button>
+    </div>
+   </div></section>`;
+ }).join('');
+}
+
+function renderZones(){
+ const b=$('#zlist');
+ if(!S.zones.length){
+  b.innerHTML=`<div class="ze">${ic('poly',26)}<span>Полигоны не загружены.</span><button class="btn btn-sm btn-cyan" data-action="tab" data-tab="rules">${ic('rules',13)} Правила и зоны</button></div>`;
+  return;
+ }
+ b.innerHTML=S.zones.map(z=>{
+  const ins=C.jZone(z),fr=ins.filter(j=>!j.vehicleId).length,w=z.warehouseId?MS.wh(z.warehouseId):null;
+  return `<div class="zrow ${z.visible===false?'off':''}" style="--zc:${z.color}">
+   <button class="btn btn-icon btn-sm btn-ghost" data-action="zone-eye" data-id="${z.id}" title="Видимость">${ic(z.visible===false?'eyeoff':'eye',14)}</button>
+   <div class="zn" data-action="zone-fit" data-id="${z.id}" title="${esc(z.name)}"><b>${esc(z.name)}</b>
+    <small><b>${ins.length}</b> работ · ${fr} своб.${w?' · '+esc(w.name.split('·')[0].trim()):' · склад не задан'}</small></div>
+   <div class="zc">
+    <select data-zwh="${z.id}" ${MS.edit()&&S.cap.zoneWh?'':'disabled'} title="Склад полигона"><option value="">Склад…</option>${S.warehouses.map(x=>`<option value="${x.id}" ${z.warehouseId===x.id?'selected':''}>${esc(x.name.split('·')[0].trim())}</option>`).join('')}</select>
+    <select data-zv="${z.id}" ${MS.edit()?'':'disabled'} title="Курьер"><option value="">Курьер…</option>${S.vehicles.map(v=>`<option value="${v.id}" ${z.vehicleId===v.id?'selected':''}>${esc(C.vDrv(v))}</option>`).join('')}</select>
+   </div></div>`;
+ }).join('');
+}
+
+function renderViews(){
+ const r=$('#views');
+ r.querySelectorAll('.vchip').forEach(c=>c.remove());
+ const btn=r.querySelector('button');
+ S.views.forEach(v=>{
+  const c=document.createElement('span');
+  c.className='vchip'+(JSON.stringify(v.f)===JSON.stringify(S.f)?' on':'');
+  c.innerHTML=`<span data-action="view-apply" data-id="${v.id}">${ic('bookmark',11)} ${esc(v.name)}</span><span class="vx" data-action="view-del" data-id="${v.id}" title="Удалить вид">✕</span>`;
+  r.insertBefore(c,btn);
+ });
+}
+
+function renderSel(){
+ const n=S.sel.size;
+ $$('#jlist .job').forEach(e=>{const on=S.sel.has(e.dataset.id);e.classList.toggle('sel',on);
+  const c=e.querySelector('input');if(c)c.checked=on});
+ const vis=visJobs(),sv=vis.filter(j=>S.sel.has(j.id)).length,a=$('#selAll');
+ a.checked=vis.length>0&&sv===vis.length;a.indeterminate=sv>0&&sv<vis.length;
  const sel=[...S.sel].map(MS.job).filter(Boolean);
- U.$('#sbar').classList.toggle('show',n>0);U.$('#bulk').classList.toggle('show',n>0);U.$('#mwrap').classList.toggle('hassel',n>0);
- U.$('#scount').textContent=n+' работ';U.$('#bcount').textContent=n+' выбрано';
- U.$('#smeta').textContent=`${fI(sel.reduce((s,j)=>s+num(j.pieces),0))} мест · ${fI(sel.reduce((s,j)=>s+num(j.pallets),0))} пал · ${fI(sel.reduce((s,j)=>s+C.chg(j),0))} кг`;
- const o='<option value="">Машина / курьер…</option>'+S.vehicles.map(v=>{const L=C.vLoad(v),d=C.depot(v);
-  return `<option value="${v.id}">${esc(v.name)}${d?' ← '+esc(d.name.split('·')[0].trim()):''} · ${L.pallets}/${v.capPallets||'∞'} п</option>`}).join('');
- ['asgM','asgP'].forEach(i=>{const s=U.$('#'+i),c=s.value;s.innerHTML=o;if(c&&MS.veh(c))s.value=c})}
-function renderFilters(){const f=S.f,q=U.$('#q');if(q.value!==f.q)q.value=f.q;U.$('#sclear').style.display=f.q?'block':'none';
- U.$('#fType').value=f.type;U.$('#fStatus').value=f.status;U.$('#fSort').value=f.sort;
- const v=U.$('#fVeh');v.innerHTML='<option value="all">Все машины</option>'+S.vehicles.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');
- v.value=MS.veh(f.vehicle)?f.vehicle:'all';U.$('#sdir').innerHTML=ic(f.dir===1?'arrd':'arru',14);
- U.$('#twFrom').value=mt(f.twFrom);U.$('#twTo').value=mt(f.twTo);U.$('#twNone').checked=f.twNone;
- const n=S.jobs.filter(j=>!MS.hasC(j)).length,g=U.$('#gchip');g.classList.toggle('show',n>0);g.innerHTML=`${ic('pin',12)} ${n} без координат`}
-function render(){renderFilters();renderStats();renderList();renderFleet();renderZones();renderViews();renderSel();MS.geo.sync()}
-/* карточка работы */
-function sugDoc(t){const p=t==='pickup'?'ЗК-':'НК-';let m=t==='pickup'?20870:104570;
- S.jobs.forEach(j=>{const x=j.doc.match(new RegExp('^'+p+'(\\d+)$'));if(x)m=Math.max(m,+x[1])});return p+(m+1)}
-function winStrip(j){const a=tm(j.windowFrom),b=tm(j.windowTo),ticks=[0,6,12,18,24].map(h=>`<span class="tick" style="left:${h/24*100}%"></span>`).join('');
+ $('#sbar').classList.toggle('show',n>0);
+ $('#bulk').classList.toggle('show',n>0);
+ $('#mwrap').classList.toggle('hassel',n>0);
+ $('#scount').textContent=n+' работ';
+ $('#bcount').textContent=n+' выбрано';
+ $('#smeta').textContent=`${fI(sel.reduce((s,j)=>s+num(j.pieces),0))} мест · ${fI(sel.reduce((s,j)=>s+num(j.pallets),0))} пал · ${fI(sel.reduce((s,j)=>s+C.chg(j),0))} кг`;
+ const o='<option value="">Машина / курьер…</option>'+S.vehicles.map(v=>{
+  const L=C.vLoad(v),d=C.depot(v);
+  return `<option value="${v.id}">${esc(v.name)}${d?' ← '+esc(d.name.split('·')[0].trim()):''} · ${L.pallets}/${v.capPallets||'∞'} п</option>`;
+ }).join('');
+ ['asgM','asgP'].forEach(i=>{const s=$('#'+i),c=s.value;s.innerHTML=o;if(c&&MS.veh(c))s.value=c});
+}
+
+function renderFilters(){
+ const f=S.f,q=$('#q');
+ if(q.value!==f.q)q.value=f.q;
+ $('#sclear').style.display=f.q?'block':'none';
+ $('#fType').value=f.type;$('#fStatus').value=f.status;$('#fSort').value=f.sort;
+ const v=$('#fVeh');
+ v.innerHTML='<option value="all">Все машины</option>'+S.vehicles.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');
+ v.value=MS.veh(f.vehicle)?f.vehicle:'all';
+ if(v.value==='all')S.f.vehicle='all';
+ $('#sdir').innerHTML=ic(f.dir===1?'arrd':'arru',14);
+ $('#twFrom').value=mt(f.twFrom);$('#twTo').value=mt(f.twTo);$('#twNone').checked=f.twNone;
+ const n=S.jobs.filter(j=>!MS.hasC(j)).length,g=$('#gchip');
+ g.classList.toggle('show',n>0);
+ g.innerHTML=`${ic('pin',12)} ${n} без координат · геокодировать`;
+}
+
+function render(){
+ if(!$('#jlist'))return;
+ renderFilters();renderStats();renderList();renderFleet();renderZones();renderViews();renderSel();
+ MS.geo.sync();
+}
+
+/* ─────────── выделение ─────────── */
+function toggle(i,f){const on=f===undefined?!S.sel.has(i):f;on?S.sel.add(i):S.sel.delete(i);renderSel();MS.geo.sync()}
+function setSel(ids,add){if(!add)S.sel.clear();ids.forEach(i=>S.sel.add(i));renderSel();MS.geo.sync()}
+
+/* ─────────── карточка работы ─────────── */
+function sugDoc(t){
+ const p=t==='pickup'?'ЗК-':'НК-';
+ let m=t==='pickup'?20870:104570;
+ S.jobs.forEach(j=>{const x=j.doc.match(new RegExp('^'+p+'(\\d+)$'));if(x)m=Math.max(m,+x[1])});
+ return p+(m+1);
+}
+function winStrip(j){
+ const a=tm(j.windowFrom),b=tm(j.windowTo);
+ const ticks=[0,6,12,18,24].map(h=>`<span class="tick" style="left:${h/24*100}%"></span>`).join('');
  return `<div class="wstrip"><div class="wt"><span>ОКНО ДОСТАВКИ</span><span>${a!=null?esc(j.windowFrom)+'–'+esc(j.windowTo):'не задано'}</span></div>
   <div class="wbar">${ticks}${a!=null&&b!=null?`<span class="seg2" style="left:${a/1440*100}%;width:${Math.max(1.5,(b-a)/1440*100)}%"></span>`:''}</div>
-  <div class="wl"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>`}
-function openDrawer(id){drNew=!id;
- const j=id?MS.job(id):{id:null,doc:sugDoc('delivery'),type:'delivery',client:'',contact:'',phone:'',address:'',lat:null,lng:null,pieces:1,pallets:0,weight:0,volWeight:0,len:0,wid:0,hei:0,windowFrom:'',windowTo:'',cargo:'',note:'',vehicleId:null};
- if(id&&!j)return;drId=id||null;drU=false;const v=C.vOf(j),ro=!MS.edit(),z=C.zoneOf(j),zw=z&&z.warehouseId?MS.wh(z.warehouseId):null;
+  <div class="wl"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>`;
+}
+function openDrawer(id){
+ drNew=!id;
+ const j=id?MS.job(id):{id:null,doc:sugDoc('delivery'),type:'delivery',client:'',contact:'',phone:'',address:'',
+  lat:null,lng:null,pieces:1,pallets:0,weight:0,volWeight:0,len:0,wid:0,hei:0,windowFrom:'',windowTo:'',cargo:'',note:'',vehicleId:null};
+ if(id&&!j)return;
+ drId=id||null;drU=false;
+ const v=C.vOf(j),ro=!MS.edit(),z=C.zoneOf(j),zw=z&&z.warehouseId?MS.wh(z.warehouseId):null;
  MS.drawer(`<div class="dh"><span class="ptitle">${drNew?'Новая работа':'Карточка работы'}</span>
   ${!drNew&&MS.hasC(j)?`<button class="btn btn-sm btn-ghost" data-action="job-show" data-id="${j.id}">${ic('target',13)} На карте</button>`:''}
-  <button class="btn btn-icon btn-sm btn-ghost" data-action="drawer-close">${ic('x',15)}</button></div>
- <div class="db">${ro?'<div class="hint2">'+ic('eye',14)+'<span>Режим просмотра</span></div>':''}
+  <button class="btn btn-icon btn-sm btn-ghost" data-action="drawer-close" title="Закрыть (Esc)">${ic('x',15)}</button></div>
+ <div class="db">
+  ${ro?'<div class="hint2">'+ic('eye',14)+'<span>Режим просмотра: поля только для чтения.</span></div>':''}
   ${C.heavy(j)?`<div class="hint2" style="border-color:color-mix(in srgb,var(--coral) 45%,transparent)">${ic('weight',14)}<span>Тяжёлая работа: расч. вес ${fI(C.chg(j))} кг, паллет ${fI(j.pallets)}</span></div>`:''}
-  <div class="seg"><button data-action="type-seg" data-t="delivery" class="${j.type==='delivery'?'od':''}" ${ro?'disabled':''}>↓ Накладная</button><button data-action="type-seg" data-t="pickup" class="${j.type==='pickup'?'op':''}" ${ro?'disabled':''}>↑ Заказ</button></div>
-  <div class="g2"><div class="fg"><label>Номер документа</label><input data-df="doc" value="${esc(j.doc)}" ${ro?'disabled':''}></div>
-   <div class="fg"><label>Машина</label><select data-df="vehicleId" ${ro?'disabled':''}><option value="">— не назначена —</option>${S.vehicles.map(x=>`<option value="${x.id}" ${j.vehicleId===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div></div>
-  <div class="fg"><label>Клиент</label><input data-df="client" value="${esc(j.client)}" ${ro?'disabled':''}></div>
-  <div class="fg"><label>Адрес</label><input data-df="address" value="${esc(j.address)}" ${ro?'disabled':''}></div>
-  ${z?`<div class="hint2">${ic('poly',14)}<span>Полигон: <b>${esc(z.name)}</b>${zw?` · склад: <b>${esc(zw.name)}</b>`:' · склад не задан'}</span></div>`:''}
-  <div class="g2"><div class="fg"><label>Контакт</label><input data-df="contact" value="${esc(j.contact)}" ${ro?'disabled':''}></div><div class="fg"><label>Телефон</label><input data-df="phone" value="${esc(j.phone)}" ${ro?'disabled':''}></div></div>
-  <div class="g2"><div class="fg"><label>Окно с</label><input type="time" data-df="windowFrom" value="${esc(j.windowFrom)}" step="900" ${ro?'disabled':''}></div><div class="fg"><label>Окно до</label><input type="time" data-df="windowTo" value="${esc(j.windowTo)}" step="900" ${ro?'disabled':''}></div></div>
+  <div class="seg">
+   <button data-action="type-seg" data-t="delivery" class="${j.type==='delivery'?'od':''}" ${ro?'disabled':''}>↓ Накладная</button>
+   <button data-action="type-seg" data-t="pickup" class="${j.type==='pickup'?'op':''}" ${ro?'disabled':''}>↑ Заказ</button></div>
+  <div class="g2">
+   <div class="fg"><label>Номер документа</label><input data-change="df" data-df="doc" value="${esc(j.doc)}" ${ro?'disabled':''}></div>
+   <div class="fg"><label>Машина</label><select data-change="df" data-df="vehicleId" ${ro?'disabled':''}><option value="">— не назначена —</option>${S.vehicles.map(x=>`<option value="${x.id}" ${j.vehicleId===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div></div>
+  <div class="fg"><label>Клиент</label><input data-change="df" data-df="client" value="${esc(j.client)}" placeholder="ООО «Ромашка»" ${ro?'disabled':''}></div>
+  <div class="fg"><label>Адрес</label><input data-change="df" data-df="address" value="${esc(j.address)}" ${ro?'disabled':''}></div>
+  ${z?`<div class="hint2">${ic('poly',14)}<span>Полигон: <b>${esc(z.name)}</b>${zw?` · склад: <b>${esc(zw.name)}</b>`:' · склад полигона не задан'}</span></div>`:''}
+  <div class="g2">
+   <div class="fg"><label>Контакт</label><input data-change="df" data-df="contact" value="${esc(j.contact)}" ${ro?'disabled':''}></div>
+   <div class="fg"><label>Телефон</label><input data-change="df" data-df="phone" value="${esc(j.phone)}" ${ro?'disabled':''}></div></div>
+  <div class="g2">
+   <div class="fg"><label>Окно с</label><input type="time" data-change="df" data-df="windowFrom" value="${esc(j.windowFrom)}" step="900" ${ro?'disabled':''}></div>
+   <div class="fg"><label>Окно до</label><input type="time" data-change="df" data-df="windowTo" value="${esc(j.windowTo)}" step="900" ${ro?'disabled':''}></div></div>
   ${winStrip(j)}
-  <div class="dco"><div class="fg"><label>Широта</label><input type="number" step="0.000001" data-df="lat" value="${j.lat??''}" ${ro?'disabled':''}></div>
-   <div class="fg"><label>Долгота</label><input type="number" step="0.000001" data-df="lng" value="${j.lng??''}" ${ro?'disabled':''}></div>
-   ${ro?'':`<button class="btn btn-sm" data-action="job-pick" style="margin-bottom:1px">${ic('cross',14)}</button>`}</div>
-  <div class="dlinks">${!drNew&&!MS.hasC(j)&&!ro?`<button class="btn btn-sm" data-action="job-geo" data-id="${j.id}">${ic('pin',13)} Геокодировать</button>`:''}${j.phone?`<a class="btn btn-sm btn-ghost" href="tel:${esc(j.phone.replace(/[^+\d]/g,''))}">${ic('phone',13)} Позвонить</a>`:''}</div>
-  <div class="g4"><div class="fg"><label>Мест</label><input type="number" min="0" data-df="pieces" value="${num(j.pieces)}" ${ro?'disabled':''}></div>
-   <div class="fg"><label>Паллет</label><input type="number" min="0" data-df="pallets" value="${num(j.pallets)}" ${ro?'disabled':''}></div>
-   <div class="fg"><label>Вес, кг</label><input type="number" min="0" step="0.1" data-df="weight" value="${num(j.weight)}" ${ro?'disabled':''}></div>
-   <div class="fg"><label>Объёмный</label><input type="number" min="0" step="0.1" data-df="volWeight" value="${num(j.volWeight)}" ${ro?'disabled':''}></div></div>
-  <div class="g3"><div class="fg"><label>Длина, см</label><input type="number" min="0" data-df="len" value="${num(j.len)}" ${ro?'disabled':''}></div>
-   <div class="fg"><label>Ширина, см</label><input type="number" min="0" data-df="wid" value="${num(j.wid)}" ${ro?'disabled':''}></div>
-   <div class="fg"><label>Высота, см</label><input type="number" min="0" data-df="hei" value="${num(j.hei)}" ${ro?'disabled':''}></div></div>
-  <div class="fg"><label>Товар</label><input data-df="cargo" value="${esc(j.cargo)}" ${ro?'disabled':''}></div>
-  <div class="fg"><label>Примечание</label><textarea data-df="note" ${ro?'disabled':''}>${esc(j.note)}</textarea></div>
-  ${!drNew?`<div class="dmeta">Расч. вес ${fI(C.chg(j))} кг · объём ${f1(C.vol(j))} м³${v?` · №${C.ord(j)} в «${esc(v.name)}»`:''}</div>`:''}</div>
- <div class="df">${!drNew&&!ro?`<button class="btn btn-danger" data-action="job-delete" data-id="${j.id}">${ic('trash',14)} Удалить</button>`:''}<button class="btn btn-primary" data-action="job-save">${ic('check',14)} ${drNew?'Создать':'Готово'}</button></div>`)}
-function closeDrawer(){if(MS.geo.picking()==='job')MS.geo.cancelPick();MS.drawer(null);drId=null;drNew=false}
-MS.onChange('df',el=>{const f=el.dataset.df;if(drNew||!MS.edit())return;const j=MS.job(drId);if(!j)return;
- if(f==='vehicleId'){const v=el.value||null;if(v===j.vehicleId)return;v?C.assign([j.id],v):C.unassign([j.id]);openDrawer(j.id);return}
+  <div class="dco">
+   <div class="fg"><label>Широта</label><input type="number" step="0.000001" data-change="df" data-df="lat" value="${j.lat??''}" ${ro?'disabled':''}></div>
+   <div class="fg"><label>Долгота</label><input type="number" step="0.000001" data-change="df" data-df="lng" value="${j.lng??''}" ${ro?'disabled':''}></div>
+   ${ro?'':`<button class="btn btn-sm" data-action="job-pick" title="Указать на карте" style="margin-bottom:1px">${ic('cross',14)}</button>`}</div>
+  <div class="dlinks">
+   ${!drNew&&!MS.hasC(j)&&!ro?`<button class="btn btn-sm" data-action="job-geo" data-id="${j.id}">${ic('pin',13)} Геокодировать</button>`:''}
+   ${j.phone?`<a class="btn btn-sm btn-ghost" href="tel:${esc(j.phone.replace(/[^+\d]/g,''))}">${ic('phone',13)} Позвонить</a>`:''}</div>
+  <div class="g4">
+   <div class="fg"><label>Мест</label><input type="number" min="0" data-change="df" data-df="pieces" value="${num(j.pieces)}" ${ro?'disabled':''}></div>
+   <div class="fg"><label>Паллет</label><input type="number" min="0" data-change="df" data-df="pallets" value="${num(j.pallets)}" ${ro?'disabled':''}></div>
+   <div class="fg"><label>Вес, кг</label><input type="number" min="0" step="0.1" data-change="df" data-df="weight" value="${num(j.weight)}" ${ro?'disabled':''}></div>
+   <div class="fg"><label>Объёмный</label><input type="number" min="0" step="0.1" data-change="df" data-df="volWeight" value="${num(j.volWeight)}" ${ro?'disabled':''}></div></div>
+  <div class="g3">
+   <div class="fg"><label>Длина, см</label><input type="number" min="0" data-change="df" data-df="len" value="${num(j.len)}" ${ro?'disabled':''}></div>
+   <div class="fg"><label>Ширина, см</label><input type="number" min="0" data-change="df" data-df="wid" value="${num(j.wid)}" ${ro?'disabled':''}></div>
+   <div class="fg"><label>Высота, см</label><input type="number" min="0" data-change="df" data-df="hei" value="${num(j.hei)}" ${ro?'disabled':''}></div></div>
+  <div class="fg"><label>Товар</label><input data-change="df" data-df="cargo" value="${esc(j.cargo)}" ${ro?'disabled':''}></div>
+  <div class="fg"><label>Примечание</label><textarea data-change="df" data-df="note" ${ro?'disabled':''}>${esc(j.note)}</textarea></div>
+  ${!drNew?`<div class="dmeta">Расч. вес ${fI(C.chg(j))} кг · объём ${f1(C.vol(j))} м³${v?` · №${C.ord(j)} в «${esc(v.name)}»`:''}</div>`:''}
+ </div>
+ <div class="df">
+  ${!drNew&&!ro?`<button class="btn btn-danger" data-action="job-delete" data-id="${j.id}">${ic('trash',14)} Удалить</button>`:''}
+  <button class="btn btn-primary" data-action="job-save">${ic('check',14)} ${drNew?'Создать':'Готово'}</button></div>`);
+ if(drNew)setTimeout(()=>{const i=$('#drawer [data-df="doc"]');if(i)i.focus()},260);
+}
+function closeDrawer(){
+ if(MS.geo.picking()==='job')MS.geo.cancelPick();
+ MS.drawer(null);drId=null;drNew=false;
+}
+function drawerField(el){
+ const f=el.dataset.df;
+ if(drNew||!MS.edit())return;
+ const j=MS.job(drId);if(!j)return;
+ if(f==='vehicleId'){
+  const v=el.value||null;
+  if(v===j.vehicleId)return;
+  if(v)C.assign([j.id],v);else C.unassign([j.id]);
+  openDrawer(j.id);return;
+ }
  if(!drU){MS.pushU('правка карточки',MS.snap(['jobs'],{jobs:[j.id]}));drU=true}
- if(f==='lat'||f==='lng'){const r=el.value.trim();j[f]=r===''?null:cl(parseFloat(r)||0,f==='lat'?-90:-180,f==='lat'?90:180)}
- else if(['pieces','pallets','weight','volWeight','len','wid','hei'].includes(f))j[f]=Math.max(0,num(el.value));else j[f]=el.value;
- MS.render();if(f.startsWith('window'))openDrawer(j.id);
- clearTimeout(drT);drT=setTimeout(()=>MS.db.saveJobs([j]).catch(e=>MS.errT('Не сохранено',e)),400)});
-document.addEventListener('change',e=>{const el=e.target;if(el.dataset&&el.dataset.df!==undefined&&el.dataset.df)MS.onChange('df');});
-document.addEventListener('change',e=>{const el=e.target;if(!el.dataset||el.dataset.df===undefined)return;
- const f=el.dataset.df;if(drNew||!MS.edit())return;const j=MS.job(drId);if(!j)return;
- if(f==='vehicleId'){const v=el.value||null;if(v===j.vehicleId)return;v?C.assign([j.id],v):C.unassign([j.id]);openDrawer(j.id);return}
- if(!drU){MS.pushU('правка карточки',MS.snap(['jobs'],{jobs:[j.id]}));drU=true}
- if(f==='lat'||f==='lng'){const r=el.value.trim();j[f]=r===''?null:cl(parseFloat(r)||0,f==='lat'?-90:-180,f==='lat'?90:180)}
- else if(['pieces','pallets','weight','volWeight','len','wid','hei'].includes(f))j[f]=Math.max(0,num(el.value));else j[f]=el.value;
- MS.render();if(f.startsWith('window'))openDrawer(j.id);
- clearTimeout(drT);drT=setTimeout(()=>MS.db.saveJobs([j]).catch(er=>MS.errT('Не сохранено',er)),400)});
-async function saveDrawer(){if(!drNew){closeDrawer();return}if(!MS.guard())return;
- const g=f=>{const e=U.$(`#drawer [data-df="${f}"]`);return e?e.value:''};
- const type=U.$('#drawer .seg .op')?'pickup':'delivery',doc=g('doc').trim(),address=g('address').trim();
- if(!doc||!address){MS.toast('Заполните документ и адрес','warn');return}
+ if(f==='lat'||f==='lng'){
+  const r=el.value.trim();
+  j[f]=r===''?null:cl(parseFloat(r)||0,f==='lat'?-90:-180,f==='lat'?90:180);
+ }else if(['pieces','pallets','weight','volWeight','len','wid','hei'].includes(f)){
+  j[f]=Math.max(0,num(el.value));
+ }else{
+  j[f]=el.value;
+ }
+ MS.render();
+ if(f==='windowFrom'||f==='windowTo')openDrawer(j.id);
+ clearTimeout(drT);
+ drT=setTimeout(()=>{MS.db.saveJobs([j]).catch(e=>MS.errT('Не сохранено',e))},400);
+}
+async function saveDrawer(){
+ if(!drNew){closeDrawer();return}
+ if(!MS.guard())return;
+ const g=f=>{const e=$(`#drawer [data-df="${f}"]`);return e?e.value:''};
+ const type=$('#drawer .seg .op')?'pickup':'delivery';
+ const doc=g('doc').trim(),address=g('address').trim();
+ if(!doc||!address){MS.toast('Заполните номер документа и адрес','warn');return}
  const j={id:uid(),doc,type,client:g('client').trim(),address,contact:g('contact').trim(),phone:g('phone').trim(),
-  lat:g('lat')===''?null:num(g('lat')),lng:g('lng')===''?null:num(g('lng')),pieces:num(g('pieces')),pallets:num(g('pallets')),
-  weight:num(g('weight')),volWeight:num(g('volWeight')),len:num(g('len')),wid:num(g('wid')),hei:num(g('hei')),
-  windowFrom:g('windowFrom'),windowTo:g('windowTo'),cargo:g('cargo').trim(),note:g('note'),vehicleId:g('vehicleId')||null,routeOrder:null};
+  lat:g('lat')===''?null:num(g('lat')),lng:g('lng')===''?null:num(g('lng')),
+  pieces:num(g('pieces')),pallets:num(g('pallets')),weight:num(g('weight')),volWeight:num(g('volWeight')),
+  len:num(g('len')),wid:num(g('wid')),hei:num(g('hei')),
+  windowFrom:g('windowFrom'),windowTo:g('windowTo'),cargo:g('cargo').trim(),note:g('note'),
+  vehicleId:g('vehicleId')||null,routeOrder:null};
  if(j.vehicleId){const v=MS.veh(j.vehicleId);if(v)j.routeOrder=v.route.length+1}
- S.jobs.unshift(j);C.recompute();closeDrawer();MS.render();
- try{await MS.db.insJobs([j]);MS.pushU('новая работа',{},{jobs:[j.id]});MS.db.log('plan','Создана работа '+j.doc,j.client);
-  MS.toast('Работа создана','ok',{action:{label:'Отменить',fn:MS.undo}})}catch(e){MS.errT('Не сохранено',e);await MS.db.load();MS.render()}}
-/* импорт */
-const SYN={type:['тип','тип документа','вид','операция'],doc:['номер документа','документа','номер','документ','номер накладной','номер заказа','id','код'],
- client:['клиент','контрагент','заказчик','компания','организация','customer','client'],contact:['контактное лицо','контакт','фио','имя','получатель'],
- phone:['телефон','номер телефона','тел','phone'],address:['адрес','адрес сбора доставки','адрес доставки','адрес сбора','адрес точки','address'],
- lat:['широта','lat','latitude'],lng:['долгота','lng','lon','longitude'],coords:['координаты','гео координаты','геокоординаты','gps'],
- pallets:['паллеты','количество паллет','кол во паллет','паллет','паллетоместа','pallets','пал'],pieces:['места','количество мест','кол во мест','мест','грузовые места'],
- vol:['объемный вес','объемный вес кг','обьемный вес','объемный','volweight'],weight:['вес','вес кг','масса','вес брутто','weight'],
+ S.jobs.unshift(j);C.recompute();closeDrawer();MS.render();setSel([j.id]);
+ try{
+  await MS.db.insJobs([j]);
+  MS.pushU('новая работа',{},{jobs:[j.id]});
+  MS.db.log('plan','Создана работа '+j.doc,j.client);
+  MS.toast(`Работа ${esc(j.doc)} создана`,'ok',{action:{label:'Отменить',fn:MS.undo}});
+ }catch(e){MS.errT('Не сохранено',e);await MS.db.load();MS.render()}
+}
+
+/* ─────────── импорт ─────────── */
+const SYN={
+ type:['тип','тип документа','вид','операция'],
+ doc:['номер документа','документа','номер','документ','номер накладной','номер заказа','id','код'],
+ client:['клиент','контрагент','заказчик','компания','организация','customer','client'],
+ contact:['контактное лицо','контакт','фио','имя','получатель'],
+ phone:['телефон','номер телефона','тел','phone'],
+ address:['адрес','адрес сбора доставки','адрес доставки','адрес сбора','адрес точки','address'],
+ lat:['широта','lat','latitude'],lng:['долгота','lng','lon','longitude'],
+ coords:['координаты','гео координаты','геокоординаты','gps'],
+ pallets:['паллеты','количество паллет','кол во паллет','паллет','паллетоместа','pallets','пал'],
+ pieces:['места','количество мест','кол во мест','мест','грузовые места'],
+ vol:['объемный вес','объемный вес кг','обьемный вес','объемный','volweight'],
+ weight:['вес','вес кг','масса','вес брутто','weight'],
  len:['длина','длина см','length'],wid:['ширина','ширина см','width'],hei:['высота','высота см','height'],
  wf:['окно с','окно начало','время с','window from'],wt:['окно до','окно конец','время до','window to'],
- win:['окно','временное окно','интервал','window'],cargo:['товар','наименование товара','наименование','груз','номенклатура','cargo'],note:['примечание','комментарий','note']};
+ win:['окно','временное окно','интервал','window'],
+ cargo:['товар','наименование товара','наименование','груз','номенклатура','cargo'],
+ note:['примечание','комментарий','note']};
+const ORDER=['type','doc','client','contact','phone','address','lat','lng','coords','pallets','pieces','vol','weight','len','wid','hei','wf','wt','win','cargo','note'];
 const nk=s=>String(s??'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
-function mfld(raw){const n=nk(raw);if(!n)return null;if(['№','no','n'].includes(String(raw).trim().toLowerCase()))return 'doc';
- for(const f of ['type','doc','client','contact','phone','address','lat','lng','coords','pallets','pieces','vol','weight','len','wid','hei','wf','wt','win','cargo','note'])if(SYN[f].includes(n))return f;
- if(n.includes('паллет'))return 'pallets';if(n.includes('объемн')||n.includes('обьемн'))return 'vol';
+function mfld(raw){
+ const n=nk(raw);if(!n)return null;
+ if(['№','no','n'].includes(String(raw).trim().toLowerCase()))return 'doc';
+ for(const f of ORDER)if(SYN[f].includes(n))return f;
+ if(n.includes('паллет'))return 'pallets';
+ if(n.includes('объемн')||n.includes('обьемн'))return 'vol';
  if(n.includes('клиент')||n.includes('контрагент')||n.includes('заказчик'))return 'client';
- if(n.includes('телефон'))return 'phone';if(n.includes('адрес'))return 'address';if(n.includes('контакт')||n.includes('фио'))return 'contact';
- if(n.includes('широт'))return 'lat';if(n.includes('долгот'))return 'lng';if(n.includes('координат'))return 'coords';
- if(n.includes('длин'))return 'len';if(n.includes('ширин'))return 'wid';if(n.includes('высот'))return 'hei';
- if(n.includes('окн')||n.includes('интервал'))return 'win';if(n.includes('мест'))return 'pieces';
- if(n.includes('вес')||n.includes('масса'))return 'weight';if(n.includes('товар')||n.includes('наименован'))return 'cargo';
- if(n.includes('документ')||n==='номер')return 'doc';if(n.includes('примечан'))return 'note';return null}
+ if(n.includes('телефон'))return 'phone';
+ if(n.includes('адрес'))return 'address';
+ if(n.includes('контакт')||n.includes('фио'))return 'contact';
+ if(n.includes('широт'))return 'lat';
+ if(n.includes('долгот'))return 'lng';
+ if(n.includes('координат'))return 'coords';
+ if(n.includes('длин'))return 'len';
+ if(n.includes('ширин'))return 'wid';
+ if(n.includes('высот'))return 'hei';
+ if(n.includes('окн')||n.includes('интервал'))return 'win';
+ if(n.includes('мест'))return 'pieces';
+ if(n.includes('вес')||n.includes('масса'))return 'weight';
+ if(n.includes('товар')||n.includes('наименован'))return 'cargo';
+ if(n.includes('документ')||n==='номер')return 'doc';
+ if(n.includes('примечан'))return 'note';
+ return null;
+}
 function colMap(h){const m={},u=new Set();h.forEach((x,i)=>{const f=mfld(x);if(f&&!u.has(f)){m[i]=f;u.add(f)}});return m}
-function inferT(r,d){const s=nk(r);if(s.includes('наклад')||s.includes('дост'))return 'delivery';
- if(s.includes('заказ')||s.includes('сбор')||s.includes('забор'))return 'pickup';return /^зк/i.test(String(d||''))?'pickup':'delivery'}
+function inferT(r,d){
+ const s=nk(r);
+ if(s.includes('наклад')||s.includes('дост'))return 'delivery';
+ if(s.includes('заказ')||s.includes('сбор')||s.includes('забор'))return 'pickup';
+ return /^зк/i.test(String(d||''))?'pickup':'delivery';
+}
 let dseq=104600;
-function rowJob(get){const dr=String(get('doc')??'').trim(),ad=String(get('address')??'').trim();let lat=null,lng=null;
- const la=get('lat'),lo=get('lng');if(la!==''&&la!=null&&lo!==''&&lo!=null){const a=num(la),b=num(lo);if(Math.abs(a)<=90&&Math.abs(b)<=180&&(a||b)){lat=a;lng=b}}
- if(lat==null){const c=String(get('coords')??'').trim();if(c){const m=c.split(/[,;\s]+/).filter(Boolean).map(num);
-  if(m.length>=2&&Math.abs(m[0])<=90&&Math.abs(m[1])<=180&&(m[0]||m[1])){lat=m[0];lng=m[1]}}}
- if(!ad&&lat==null)return null;const type=inferT(get('type'),dr);
+function rowJob(get){
+ const dr=String(get('doc')??'').trim(),ad=String(get('address')??'').trim();
+ let lat=null,lng=null;
+ const la=get('lat'),lo=get('lng');
+ if(la!==''&&la!=null&&lo!==''&&lo!=null){
+  const a=num(la),b=num(lo);
+  if(Math.abs(a)<=90&&Math.abs(b)<=180&&(a||b)){lat=a;lng=b}
+ }
+ if(lat==null){
+  const c=String(get('coords')??'').trim();
+  if(c){const m=c.split(/[,;\s]+/).filter(Boolean).map(num);
+   if(m.length>=2&&Math.abs(m[0])<=90&&Math.abs(m[1])<=180&&(m[0]||m[1])){lat=m[0];lng=m[1]}}
+ }
+ if(!ad&&lat==null)return null;
+ const type=inferT(get('type'),dr);
  let wf=String(get('wf')??'').trim(),wt=String(get('wt')??'').trim();
- if(!wf||!wt){const w=String(get('win')??'').trim(),m=w.match(/(\d{1,2}[:.]\d{2})\s*[-–—до]+\s*(\d{1,2}[:.]\d{2})/);if(m){wf=m[1].replace('.',':');wt=m[2].replace('.',':')}}
- wf=tm(wf)!=null?mt(tm(wf)):'';wt=tm(wt)!=null?mt(tm(wt)):'';
- return{id:uid(),doc:dr||(type==='pickup'?'ЗК-':'НК-')+(dseq++),type,client:String(get('client')??'').trim(),contact:String(get('contact')??'').trim(),
-  phone:String(get('phone')??'').trim(),address:ad||`(${lat.toFixed(5)}, ${lng.toFixed(5)})`,lat,lng,pieces:num(get('pieces')),pallets:num(get('pallets')),
-  weight:num(get('weight')),volWeight:num(get('vol')),len:num(get('len')),wid:num(get('wid')),hei:num(get('hei')),windowFrom:wf,windowTo:wt,
-  cargo:String(get('cargo')??'').trim(),note:String(get('note')??'').trim(),vehicleId:null,routeOrder:null}}
-function parseCSV(t){t=t.replace(/^\uFEFF/,'');const nl=t.indexOf('\n'),f=t.slice(0,nl<0?t.length:nl);
- const cnt=d=>(f.match(new RegExp('\\'+d,'g'))||[]).length;const dl2=[';',',','\t'].sort((a,b)=>cnt(b)-cnt(a))[0];
- const rows=[];let r=[],c='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];
+ if(!wf||!wt){
+  const w=String(get('win')??'').trim();
+  const m=w.match(/(\d{1,2}[:.]\d{2})\s*[-–—до]+\s*(\d{1,2}[:.]\d{2})/);
+  if(m){wf=m[1].replace('.',':');wt=m[2].replace('.',':')}
+ }
+ wf=tm(wf)!=null?mt(tm(wf)):'';
+ wt=tm(wt)!=null?mt(tm(wt)):'';
+ return {id:uid(),doc:dr||(type==='pickup'?'ЗК-':'НК-')+(dseq++),type,
+  client:String(get('client')??'').trim(),contact:String(get('contact')??'').trim(),phone:String(get('phone')??'').trim(),
+  address:ad||`(${lat.toFixed(5)}, ${lng.toFixed(5)})`,lat,lng,
+  pieces:num(get('pieces')),pallets:num(get('pallets')),weight:num(get('weight')),volWeight:num(get('vol')),
+  len:num(get('len')),wid:num(get('wid')),hei:num(get('hei')),windowFrom:wf,windowTo:wt,
+  cargo:String(get('cargo')??'').trim(),note:String(get('note')??'').trim(),vehicleId:null,routeOrder:null};
+}
+function parseCSV(t){
+ t=t.replace(/^\uFEFF/,'');
+ const nl=t.indexOf('\n'),f=t.slice(0,nl<0?t.length:nl);
+ const cnt=d=>(f.match(new RegExp('\\'+d,'g'))||[]).length;
+ const delim=[';',',','\t'].sort((a,b)=>cnt(b)-cnt(a))[0];
+ const rows=[];let r=[],c='',q=false;
+ for(let i=0;i<t.length;i++){
+  const ch=t[i];
   if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}
-  else if(ch==='"')q=true;else if(ch===dl2){r.push(c);c=''}else if(ch==='\n'){r.push(c);rows.push(r);r=[];c=''}else if(ch!=='\r')c+=ch}
- if(c!==''||r.length){r.push(c);rows.push(r)}return rows.filter(r=>r.some(x=>String(x).trim()))}
-function rowsImp(rows){if(!rows.length)return{error:'Файл пуст'};let hi=0,best=-1,bm=null;
- for(let i=0;i<Math.min(rows.length,6);i++){const m=colMap(rows[i]),n=Object.keys(m).length;if(n>best){best=n;hi=i;bm=m}}
- if(!bm||best<2||(!Object.values(bm).includes('address')&&!Object.values(bm).includes('lat')))return{error:'Не распознаны колонки. Нужны «Адрес» и «Номер документа».'};
- const jobs=[];let inv=0;for(let i=hi+1;i<rows.length;i++){const r=rows[i];
-  const j=rowJob(f=>{for(const k in bm)if(bm[k]===f)return r[k]??'';return ''});j?jobs.push(j):inv++}
- return{jobs,invalid:inv}}
-function impModal(keep){if(!MS.guard())return;if(!keep)pend=null;
+  else if(ch==='"')q=true;
+  else if(ch===delim){r.push(c);c=''}
+  else if(ch==='\n'){r.push(c);rows.push(r);r=[];c=''}
+  else if(ch!=='\r')c+=ch;
+ }
+ if(c!==''||r.length){r.push(c);rows.push(r)}
+ return rows.filter(r=>r.some(x=>String(x).trim()));
+}
+function rowsImp(rows){
+ if(!rows.length)return {error:'Файл пуст'};
+ let hi=0,best=-1,bm=null;
+ for(let i=0;i<Math.min(rows.length,6);i++){
+  const m=colMap(rows[i]),n=Object.keys(m).length;
+  if(n>best){best=n;hi=i;bm=m}
+ }
+ const vals=bm?Object.values(bm):[];
+ if(!bm||best<2||(!vals.includes('address')&&!vals.includes('lat')))
+  return {error:'Не распознаны колонки. Нужны «Адрес» и «Номер документа». Скачайте шаблон CSV.'};
+ const jobs=[];let inv=0;
+ for(let i=hi+1;i<rows.length;i++){
+  const r=rows[i];
+  const j=rowJob(f=>{for(const k in bm)if(bm[k]===f)return r[k]??'';return ''});
+  if(j)jobs.push(j);else inv++;
+ }
+ return {jobs,invalid:inv};
+}
+function impModal(keep){
+ if(!MS.guard())return;
+ if(!keep)pend=null;
  MS.openM('imp',`<div class="mh"><span class="ptitle">Импорт работ</span><button class="btn btn-icon btn-sm btn-ghost" data-action="modal-close">${ic('x',15)}</button></div>
- <div class="mb" id="impB"><div class="dz" id="dz" data-action="file-pick">${ic('upload',34)}<b>Перетащите файл или нажмите</b><small>XLSX · CSV · JSON</small></div>
- <div class="icols"><b>Колонки:</b> Тип · Номер документа · <b>Клиент</b> · Контакт · Телефон · Адрес · Широта/Долгота · Мест · <b>Паллет</b> · Вес · Объёмный вес · <b>Габариты</b> · <b>Окно с / до</b> · Товар.</div></div>
+ <div class="mb" id="impB">
+  <div class="dz" id="dz" data-action="file-pick">${ic('upload',34)}<b>Перетащите файл или нажмите</b><small>XLSX · CSV · JSON</small></div>
+  <div class="icols"><b>Колонки:</b> Тип · Номер документа · <b>Клиент</b> · Контакт · Телефон · Адрес · Широта/Долгота · Мест · <b>Паллет</b> · Вес · Объёмный вес · <b>Длина/Ширина/Высота</b> · <b>Окно с / до</b> · Товар.<br>Заголовки понимаются в свободной форме: «Кол-во мест», «Паллеты», «Вес, кг».</div></div>
  <div class="mf"><button class="btn btn-ghost btn-sm" data-action="exp-tpl">${ic('file',13)} Шаблон CSV</button><button class="btn btn-ghost" data-action="modal-close" style="margin-left:auto">Закрыть</button></div>`,650);
- const z=U.$('#dz');z.addEventListener('dragover',e=>{e.preventDefault();z.classList.add('over')});
+ const z=$('#dz');
+ z.addEventListener('dragover',e=>{e.preventDefault();z.classList.add('over')});
  z.addEventListener('dragleave',()=>z.classList.remove('over'));
- z.addEventListener('drop',e=>{e.preventDefault();z.classList.remove('over');if(e.dataTransfer.files.length)importFile(e.dataTransfer.files[0])})}
-function importFile(f){if(!f||!MS.guard())return;const ext=f.name.split('.').pop().toLowerCase();
- const done=res=>{if(res.error){MS.toast('Импорт: '+esc(res.error),'danger',{timeout:7000});return}
+ z.addEventListener('drop',e=>{e.preventDefault();z.classList.remove('over');if(e.dataTransfer.files.length)importFile(e.dataTransfer.files[0])});
+}
+function importFile(f){
+ if(!f||!MS.guard())return;
+ const ext=f.name.split('.').pop().toLowerCase();
+ const done=res=>{
+  if(res.error){MS.toast('Импорт: '+esc(res.error),'danger',{timeout:7000});return}
   const seen=new Set(S.jobs.map(j=>j.type+'|'+j.doc.toLowerCase())),fr=[],du=[];
-  res.jobs.forEach(j=>{const k=j.type+'|'+j.doc.toLowerCase();seen.has(k)?du.push(j):(seen.add(k),fr.push(j))});
-  pend={jobs:fr,dups:du.length,nc:fr.filter(j=>!MS.hasC(j)).length,pal:fr.reduce((s,j)=>s+num(j.pallets),0),win:fr.filter(j=>j.windowFrom).length,name:f.name};preview()};
- if(ext==='csv'){const r=new FileReader();r.onload=()=>done(rowsImp(parseCSV(String(r.result))));r.readAsText(f,'utf-8')}
- else if(ext==='xlsx'||ext==='xls'){if(typeof XLSX==='undefined'){MS.toast('XLSX не загрузился — используйте CSV','danger');return}
-  const r=new FileReader();r.onload=()=>{try{const wb=XLSX.read(r.result,{type:'array'});
-   done(rowsImp(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''})))}catch(e){MS.errT('Excel',e)}};r.readAsArrayBuffer(f)}
- else if(ext==='json'){const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(String(r.result));if(d.kind==='marshrut'){loadProj(d);return}
-  const arr=Array.isArray(d)?d:d.jobs;if(!Array.isArray(arr))throw new Error('ожидается массив работ');
-  const jobs=[];let inv=0;arr.forEach(o=>{const dd={};Object.keys(o).forEach(k=>{const f2=mfld(k);if(f2&&dd[f2]===undefined)dd[f2]=o[k]});
-   const j=rowJob(f2=>dd[f2]??'');j?jobs.push(j):inv++});done({jobs,invalid:inv})}catch(e){MS.errT('JSON',e)}};r.readAsText(f,'utf-8')}
- else MS.toast('Поддерживаются XLSX, CSV, JSON','warn')}
-function preview(){const p=pend;if(!p)return;if(MS.modalOpen()!=='imp')impModal(true);const pv=p.jobs.slice(0,6);
- U.$('#impB').innerHTML=`<div style="font:600 11px var(--mono);color:var(--ink3);margin-bottom:10px">${ic('file',13)} ${esc(p.name)}</div>
- <div class="ist"><div class="is ok"><b>${p.jobs.length}</b>к импорту</div><div class="is"><b>${fI(p.pal)}</b>паллет</div><div class="is"><b>${p.win}</b>с окном</div><div class="is warn"><b>${p.nc}</b>без координат</div><div class="is"><b>${p.dups}</b>дубликатов</div></div>
- ${pv.length?`<div style="overflow-x:auto"><table class="pvt"><thead><tr><th>Тип</th><th>Документ</th><th>Клиент</th><th>Адрес</th><th>Пал.</th><th>Окно</th></tr></thead><tbody>${pv.map(j=>`<tr><td><span class="jt ${j.type}" style="width:18px;height:18px;font-size:11px">${D.TYPE[j.type].g}</span></td><td class="mono">${esc(j.doc)}</td><td>${esc(j.client||'—')}</td><td>${esc(j.address)}</td><td class="mono">${j.pallets}</td><td class="mono">${j.windowFrom?esc(j.windowFrom)+'–'+esc(j.windowTo):'—'}</td></tr>`).join('')}</tbody></table></div>`:'<p style="color:var(--ink3)">Новых работ нет.</p>'}`;
- U.$('#modal .mf').innerHTML=`<button class="btn btn-ghost" data-action="imp-back">${ic('undo',13)} Другой файл</button><button class="btn btn-primary" data-action="imp-ok" ${p.jobs.length?'':'disabled'} style="margin-left:auto">${ic('check',14)} Импортировать ${p.jobs.length}</button>`}
-async function impOK(){if(!MS.guard()||!pend||!pend.jobs.length)return;const p=pend,empty=!S.jobs.length;
- S.jobs.push(...p.jobs);pend=null;MS.closeM();MS.render();if(empty)MS.geo.fitAll();
- try{await MS.db.insJobs(p.jobs);MS.pushU('импорт',{},{jobs:p.jobs.map(j=>j.id)});MS.db.log('data','Импорт: '+p.jobs.length+' работ');
-  MS.toast(`Импортировано: <b class="mono">${p.jobs.length}</b>`,'ok',{action:{label:'Отменить',fn:MS.undo},timeout:7000})}
- catch(e){MS.errT('Ошибка импорта',e);await MS.db.load();MS.render()}}
-function expCSV(){const h=['Тип','Документ','Клиент','Контакт','Телефон','Адрес','Широта','Долгота','Мест','Паллет','Вес','Объёмный вес','Длина','Ширина','Высота','Окно с','Окно до','Товар','Машина','Водитель','Склад','Полигон','Склад полигона','№'];
- const L=[h.join(';')];[...S.jobs].sort((a,b)=>(a.vehicleId?S.vehicles.findIndex(v=>v.id===a.vehicleId):999)-(b.vehicleId?S.vehicles.findIndex(v=>v.id===b.vehicleId):999)||C.ord(a)-C.ord(b)).forEach(j=>{
+  res.jobs.forEach(j=>{const k=j.type+'|'+j.doc.toLowerCase();if(seen.has(k))du.push(j);else{seen.add(k);fr.push(j)}});
+  pend={jobs:fr,dups:du.length,invalid:res.invalid||0,nc:fr.filter(j=>!MS.hasC(j)).length,
+   pal:fr.reduce((s,j)=>s+num(j.pallets),0),win:fr.filter(j=>j.windowFrom).length,name:f.name};
+  preview();
+ };
+ if(ext==='csv'){
+  const r=new FileReader();r.onload=()=>done(rowsImp(parseCSV(String(r.result))));
+  r.onerror=()=>MS.toast('Не удалось прочитать файл','danger');r.readAsText(f,'utf-8');
+ }else if(ext==='xlsx'||ext==='xls'){
+  if(typeof XLSX==='undefined'){MS.toast('Библиотека XLSX не загрузилась — используйте CSV','danger',{timeout:6000});return}
+  const r=new FileReader();
+  r.onload=()=>{try{
+   const wb=XLSX.read(r.result,{type:'array'});
+   done(rowsImp(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''})));
+  }catch(e){MS.errT('Excel',e)}};
+  r.readAsArrayBuffer(f);
+ }else if(ext==='json'){
+  const r=new FileReader();
+  r.onload=()=>{try{
+   const d=JSON.parse(String(r.result));
+   if(d&&d.kind==='marshrut'){loadProj(d);return}
+   const arr=Array.isArray(d)?d:d.jobs;
+   if(!Array.isArray(arr))throw new Error('ожидается массив работ');
+   const jobs=[];let inv=0;
+   arr.forEach(o=>{
+    if(!o||typeof o!=='object')return;
+    const dd={};Object.keys(o).forEach(k=>{const f2=mfld(k);if(f2&&dd[f2]===undefined)dd[f2]=o[k]});
+    const j=rowJob(f2=>dd[f2]??'');if(j)jobs.push(j);else inv++;
+   });
+   done({jobs,invalid:inv});
+  }catch(e){MS.errT('JSON',e)}};
+  r.readAsText(f,'utf-8');
+ }else MS.toast('Поддерживаются XLSX, CSV и JSON','warn');
+}
+function preview(){
+ const p=pend;if(!p)return;
+ if(MS.modalOpen()!=='imp')impModal(true);
+ const pv=p.jobs.slice(0,6);
+ $('#impB').innerHTML=`<div style="font:600 11px var(--mono);color:var(--ink3);margin-bottom:10px">${ic('file',13)} ${esc(p.name)}</div>
+ <div class="ist">
+  <div class="is ok"><b>${p.jobs.length}</b>к импорту</div>
+  <div class="is"><b>${fI(p.pal)}</b>паллет</div>
+  <div class="is"><b>${p.win}</b>с окном</div>
+  <div class="is warn"><b>${p.nc}</b>без координат</div>
+  <div class="is"><b>${p.dups}</b>дубликатов</div>
+  ${p.invalid?`<div class="is"><b>${p.invalid}</b>строк пропущено</div>`:''}</div>
+ ${pv.length?`<div style="overflow-x:auto"><table class="pvt"><thead><tr><th>Тип</th><th>Документ</th><th>Клиент</th><th>Адрес</th><th>Пал.</th><th>Окно</th></tr></thead><tbody>${pv.map(j=>`<tr>
+  <td><span class="jt ${j.type}" style="width:18px;height:18px;font-size:11px">${D.TYPE[j.type].g}</span></td>
+  <td class="mono">${esc(j.doc)}</td><td>${esc(j.client||'—')}</td><td>${esc(j.address)}</td>
+  <td class="mono">${j.pallets}</td><td class="mono">${j.windowFrom?esc(j.windowFrom)+'–'+esc(j.windowTo):'—'}</td></tr>`).join('')}</tbody></table></div>
+  ${p.jobs.length>6?`<div style="font:500 10px var(--mono);color:var(--ink3);margin-top:6px">…и ещё ${p.jobs.length-6}</div>`:''}`
+  :'<p style="color:var(--ink3);font-size:12px">Новых работ не найдено — все документы уже загружены.</p>'}
+ ${p.nc?`<p style="margin-top:10px;font-size:11px;color:var(--warn)">${ic('alert',13)} ${p.nc} работ без координат: геокодируйте после импорта.</p>`:''}`;
+ $('#modal .mf').innerHTML=`<button class="btn btn-ghost" data-action="imp-back">${ic('undo',13)} Другой файл</button>
+  <button class="btn btn-primary" data-action="imp-ok" ${p.jobs.length?'':'disabled'} style="margin-left:auto">${ic('check',14)} Импортировать ${p.jobs.length}</button>`;
+}
+async function impOK(){
+ if(!MS.guard()||!pend||!pend.jobs.length)return;
+ const p=pend,empty=!S.jobs.length;
+ S.jobs.push(...p.jobs);pend=null;MS.closeM();MS.render();
+ if(empty)MS.geo.fitAll();
+ try{
+  await MS.db.insJobs(p.jobs);
+  MS.pushU('импорт',{},{jobs:p.jobs.map(j=>j.id)});
+  MS.db.log('data','Импорт: '+p.jobs.length+' работ',fI(p.pal)+' паллет');
+  MS.toast(`Импортировано: <b class="mono">${p.jobs.length}</b>${p.nc?`<small>${p.nc} без координат</small>`:''}`,'ok',{action:{label:'Отменить',fn:MS.undo},timeout:8000});
+ }catch(e){MS.errT('Ошибка импорта',e);await MS.db.load();MS.render()}
+}
+
+/* ─────────── экспорт и проект ─────────── */
+function expCSV(){
+ const h=['Тип','Документ','Клиент','Контакт','Телефон','Адрес','Широта','Долгота','Мест','Паллет','Вес','Объёмный вес','Длина','Ширина','Высота','Окно с','Окно до','Товар','Машина','Водитель','Склад','Полигон','Склад полигона','№'];
+ const L=[h.join(';')];
+ const ordered=[...S.jobs].sort((a,b)=>{
+  const va=a.vehicleId?S.vehicles.findIndex(v=>v.id===a.vehicleId):999;
+  const vb=b.vehicleId?S.vehicles.findIndex(v=>v.id===b.vehicleId):999;
+  return va-vb||C.ord(a)-C.ord(b)||a.doc.localeCompare(b.doc,'ru',{numeric:true});
+ });
+ ordered.forEach(j=>{
   const v=C.vOf(j),d=v?C.depot(v):null,z=C.zoneOf(j),zw=z&&z.warehouseId?MS.wh(z.warehouseId):null;
-  L.push([D.TYPE[j.type].s,j.doc,j.client,j.contact,j.phone,j.address,j.lat??'',j.lng??'',j.pieces,j.pallets,j.weight,j.volWeight,j.len,j.wid,j.hei,j.windowFrom,j.windowTo,j.cargo,v?v.name:'',v?C.vDrv(v):'',d?d.name:'',z?z.name:'',zw?zw.name:'',v?C.ord(j):'']
-   .map(c=>{const s=String(c??'');return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}).join(';'))});
- U.dl(`plan-${U.iso()}.csv`,'\uFEFF'+L.join('\r\n'),'text/csv;charset=utf-8');MS.toast('CSV выгружен','ok')}
-function expJSON(){U.dl(`proekt-${U.iso()}.json`,JSON.stringify({kind:'marshrut',v:9,jobs:S.jobs,vehicles:S.vehicles,workers:S.workers,warehouses:S.warehouses,zones:S.zones,rules:S.rules},null,1),'application/json');MS.toast('Проект сохранён','ok')}
-async function loadProj(d){if(!MS.guard())return;if(d.kind!=='marshrut'){MS.toast('Не файл проекта','danger');return}
- try{if(d.rules)S.rules={...D.DEF_RULES,...d.rules};
+  L.push([D.TYPE[j.type].s,j.doc,j.client,j.contact,j.phone,j.address,j.lat??'',j.lng??'',j.pieces,j.pallets,
+   j.weight,j.volWeight,j.len,j.wid,j.hei,j.windowFrom,j.windowTo,j.cargo,
+   v?v.name:'',v?C.vDrv(v):'',d?d.name:'',z?z.name:'',zw?zw.name:'',v?C.ord(j):'']
+   .map(c=>{const s=String(c??'');return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}).join(';'));
+ });
+ dl(`plan-${iso()}.csv`,'\uFEFF'+L.join('\r\n'),'text/csv;charset=utf-8');
+ MS.db.log('data','Экспорт плана CSV',S.jobs.length+' работ');
+ MS.toast('План выгружен в CSV','ok',{timeout:3000});
+}
+function expJSON(){
+ dl(`proekt-${iso()}.json`,JSON.stringify({kind:'marshrut',v:9,savedAt:new Date().toISOString(),
+  jobs:S.jobs,vehicles:S.vehicles,workers:S.workers,warehouses:S.warehouses,zones:S.zones,rules:S.rules},null,1),'application/json');
+ MS.db.log('data','Сохранён проект JSON');
+ MS.toast('Проект сохранён','ok',{timeout:3000});
+}
+async function loadProj(d){
+ if(!MS.guard())return;
+ if(!d||d.kind!=='marshrut'){MS.toast('Это не файл проекта «Маршрутного стола»','danger');return}
+ try{
+  if(d.rules)S.rules={...D.DEF_RULES,...d.rules};
   (d.warehouses||[]).forEach(w=>{if(!MS.wh(w.id))S.warehouses.push(w)});
   (d.workers||[]).forEach(w=>{if(!MS.wrk(w.id))S.workers.push(w)});
   (d.vehicles||[]).forEach(v=>{if(!MS.veh(v.id))S.vehicles.push({...v,route:[]})});
   const nj=(d.jobs||[]).filter(j=>!MS.job(j.id));S.jobs.push(...nj);
-  const nz=[];(d.zones||[]).forEach(z=>{if(S.zones.find(x=>x.id===z.id))return;
-   if(z.geojson&&z.geojson.type!=='Feature')U.feats(z).forEach((f,i)=>{const props=f.properties||{},pn=U.polyName(props,`${z.name} · полигон ${i+1}`);
-    nz.push({...z,id:uid(),geojson:f,fIndex:i,layerId:z.layerId||z.id,layerName:z.layerName||z.name,name:pn.name,props})});
-   else{const props=z.props||(U.feats(z)[0]||{}).properties||{},pn=U.polyName(props,z.name);nz.push({...z,props,name:pn.name||z.name})}});
-  S.zones.push(...nz);C.areaCache.clear();C.recompute();MS.closeM();MS.geo.refresh();MS.render();MS.geo.fitAll();
-  if(MS.db.cloud()){for(const w of S.warehouses)await MS.db.saveWh(w);for(const w of S.workers)await MS.db.saveWrk(w);
-   for(const v of S.vehicles)await MS.db.saveVeh(v);await MS.db.insJobs(nj);await MS.db.insZones(nz);await MS.db.saveRules()}else MS.db.lSave();
-  MS.db.log('data','Загружен проект');MS.toast('Проект загружен','ok')}catch(e){MS.errT('Ошибка',e)}}
-function expTpl(){const r=[['Тип','Номер документа','Клиент','Контактное лицо','Телефон','Адрес','Широта','Долгота','Количество мест','Количество паллет','Вес','Объёмный вес','Длина','Ширина','Высота','Окно с','Окно до','Товар'].join(';'),
- ['Накладная','НК-104601','ООО «Ромашка»','Иван Петров','+7 (916) 000-00-01','Москва, ул. Тверская, 1','55,757','37,615','4','0','60','110','60','40','45','09:00','14:00','Образцы'].join(';'),
- ['Заказ','ЗК-20901','Склад «Восток»','Приёмка','+7 (495) 000-00-02','Балашиха, ш. Энтузиастов, 5','','','24','3','480','620','120','100','150','08:00','13:00','Паллеты'].join(';')];
- U.dl('shablon.csv','\uFEFF'+r.join('\r\n'),'text/csv;charset=utf-8');MS.toast('Шаблон скачан','ok')}
-/* печать */
-function printModal(pre){const ws=S.vehicles.filter(v=>v.route.length);
+  const nz=[];
+  (d.zones||[]).forEach(z=>{
+   if(S.zones.find(x=>x.id===z.id))return;
+   if(z.geojson&&z.geojson.type!=='Feature'){
+    U.feats(z).forEach((f,i)=>{
+     const props=f.properties||{},pn=U.polyName(props,`${z.name} · полигон ${i+1}`);
+     nz.push({...z,id:uid(),geojson:f,fIndex:i,layerId:z.layerId||z.id,layerName:z.layerName||z.name,name:pn.name,props});
+    });
+   }else{
+    const props=z.props||(U.feats(z)[0]||{}).properties||{},pn=U.polyName(props,z.name);
+    nz.push({...z,props,name:pn.name||z.name});
+   }
+  });
+  S.zones.push(...nz);
+  C.areaCache.clear();C.recompute();MS.closeM();MS.geo.refresh();MS.render();MS.geo.fitAll();
+  if(MS.db.cloud()){
+   for(const w of S.warehouses)await MS.db.saveWh(w);
+   for(const w of S.workers)await MS.db.saveWrk(w);
+   for(const v of S.vehicles)await MS.db.saveVeh(v);
+   await MS.db.insJobs(nj);await MS.db.insZones(nz);await MS.db.saveRules();
+  }else MS.db.lSave();
+  MS.db.log('data','Загружен проект',nj.length+' новых работ');
+  MS.toast('Проект загружен','ok');
+ }catch(e){MS.errT('Ошибка загрузки проекта',e);await MS.db.load();MS.render()}
+}
+function expTpl(){
+ const r=[
+  ['Тип','Номер документа','Клиент','Контактное лицо','Телефон','Адрес','Широта','Долгота','Количество мест','Количество паллет','Вес','Объёмный вес','Длина','Ширина','Высота','Окно с','Окно до','Товар'].join(';'),
+  ['Накладная','НК-104601','ООО «Ромашка»','Иван Петров','+7 (916) 000-00-01','Москва, ул. Тверская, 1','55,757','37,615','4','0','60','110','60','40','45','09:00','14:00','Образцы'].join(';'),
+  ['Заказ','ЗК-20901','Склад «Восток»','Приёмка','+7 (495) 000-00-02','Балашиха, ш. Энтузиастов, 5','','','24','3','480','620','120','100','150','08:00','13:00','Паллеты'].join(';')];
+ dl('shablon-rabot.csv','\uFEFF'+r.join('\r\n'),'text/csv;charset=utf-8');
+ MS.toast('Шаблон CSV скачан','ok',{timeout:3000});
+}
+
+/* ─────────── печать ─────────── */
+const FALLBACK_CSS=`
+.pp{page-break-after:always;padding:2mm 0;font-family:Arial,sans-serif;color:#14181F}
+.pp:last-child{page-break-after:auto}
+.pa{height:4px;border-radius:2px;margin-bottom:9px}
+.pt{display:flex;justify-content:space-between;margin-bottom:7px}
+.pb{font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:#5A6474;font-weight:800}
+.pb b{display:block;font-size:13px;color:#14181F;margin-top:2px}
+.pd{font-size:9.5px;color:#5A6474;text-align:right}
+.pp h1{font-size:16px;margin:2px 0 7px}
+.pwh{border:1px solid #0E7490;border-left:4px solid #0E7490;border-radius:8px;padding:6px 11px;margin-bottom:8px;font-size:9.5px}
+.pwh b{font-size:11px}.pwh small{display:block;color:#5A6474;margin-top:2px}
+.pm{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;border:1px solid #C9D2E0;border-radius:8px;padding:7px 11px;margin-bottom:8px;font-size:9.5px}
+.pm div{display:flex;gap:6px}.pm span{color:#5A6474;min-width:92px}
+.psc{border:1px solid #C9D2E0;border-radius:8px;padding:5px;margin-bottom:8px}
+.psc figcaption{font-size:8px;color:#8A93A3;text-align:right}
+.ptab{width:100%;border-collapse:collapse;font-size:8.6px}
+.ptab th{background:#EEF2F7;border:1px solid #C9D2E0;padding:3px 4px;font-size:7.2px;text-transform:uppercase;color:#3A4354;text-align:left}
+.ptab td{border:1px solid #C9D2E0;padding:3px 4px;vertical-align:top}
+.ptab tr.dep td{background:#E6F4F8;font-weight:700}
+.ptab tr.hv td{background:#FFF4EC}
+.ptab .n{font-family:monospace;font-weight:600;white-space:nowrap}
+.ptab tfoot td{background:#EEF2F7;font-weight:800}
+.td2{color:#B26A00;font-weight:800}.tp2{color:#0E7490;font-weight:800}
+.pwarn{color:#C22B45;font-weight:800;font-size:9px;margin:4px 0}
+.pn{font-size:7.6px;color:#8A93A3;margin-bottom:10px}
+.psg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-top:14px;font-size:9px;color:#3A4354}
+.psg .line{border-bottom:1px solid #3A4354;height:20px;margin-bottom:3px}
+.pf{margin-top:10px;font-size:7.5px;color:#8A93A3;display:flex;justify-content:space-between}`;
+function printCSS(){
+ let c='';
+ for(const s of document.styleSheets){
+  try{
+   for(const r of s.cssRules)
+    if(r.type===CSSRule.MEDIA_RULE&&r.conditionText==='print')
+     for(const x of r.cssRules)c+=x.cssText+'\n';
+  }catch(_){}
+ }
+ return c.trim()?c:FALLBACK_CSS;
+}
+function printModal(pre){
+ const ws=S.vehicles.filter(v=>v.route.length);
  MS.openM('print',`<div class="mh"><span class="ptitle">Маршрутные листы</span><button class="btn btn-icon btn-sm btn-ghost" data-action="modal-close">${ic('x',15)}</button></div>
- <div class="mb">${S.vehicles.length?`<label class="opt"><input type="checkbox" id="pAll" data-change="pall" ${pre?'':'checked'}> Все машины с точками (${ws.length})</label>
-  <div class="plist">${S.vehicles.map(v=>{const L=C.vLoad(v),d=!v.route.length;
-   return `<label class="pi2 ${d?'dis':''}" style="--vc:${v.color}"><input type="checkbox" name="pv" value="${v.id}" ${pre?(v.id===pre?'checked':''):(d?'':'checked')} ${d?'disabled':''}><i></i><b>${esc(v.name)} · ${esc(C.vDrv(v))}</b><small>${d?'нет точек':`${v.route.length} тчк · ${L.pallets} пал`}</small></label>`}).join('')}</div>
-  <label class="opt"><input type="checkbox" id="pSc" checked> Схема маршрута со складом</label>`:`<div class="empty">${ic('printer',38)}<b>Нечего печатать</b></div>`}</div>
- <div class="mf"><button class="btn btn-ghost" data-action="print-dl" ${ws.length?'':'disabled'}>${ic('download',14)} HTML</button><button class="btn btn-primary" data-action="print-run" ${ws.length?'':'disabled'}>${ic('printer',14)} Печать</button></div>`,600)}
-const pSel=()=>U.$$('#modal input[name="pv"]:checked').map(i=>i.value);
-function routeSVG(v){const{d,st,a}=C.legs(v);if(!a.length)return '';const W=660,H=220,Pd=32;
- let la=Infinity,lb=-Infinity,lo=Infinity,lob=-Infinity;a.forEach(j=>{la=Math.min(la,j.lat);lb=Math.max(lb,j.lat);lo=Math.min(lo,j.lng);lob=Math.max(lob,j.lng)});
- const sLa=Math.max(lb-la,.005),sLo=Math.max(lob-lo,.005),X=j=>a.length===1?W/2:Pd+(j.lng-lo)/sLo*(W-2*Pd),Y=j=>a.length===1?H/2:H-Pd-(j.lat-la)/sLa*(H-2*Pd);
- const col=U.shade(v.color,.8),path=a.map((j,i)=>(i?'L':'M')+X(j).toFixed(1)+' '+Y(j).toFixed(1)).join(' ');
- let n='';if(d){const x=X(d),y=Y(d);n+=`<rect x="${x-11}" y="${y-11}" width="22" height="22" rx="5" fill="#E6F4F8" stroke="#0E7490" stroke-width="2.4"/><text x="${x}" y="${y+4}" text-anchor="middle" font-size="10" font-weight="800" fill="#0E7490">С</text>`}
+ <div class="mb">${S.vehicles.length?`
+  <label class="opt"><input type="checkbox" id="pAll" data-change="pall" ${pre?'':'checked'}> Все машины с точками (${ws.length})</label>
+  <div class="plist">${S.vehicles.map(v=>{
+   const L=C.vLoad(v),dis=!v.route.length,w=C.depot(v);
+   return `<label class="pi2 ${dis?'dis':''}" style="--vc:${v.color}">
+    <input type="checkbox" name="pv" value="${v.id}" ${pre?(v.id===pre?'checked':''):(dis?'':'checked')} ${dis?'disabled':''}><i></i>
+    <b>${esc(v.name)} · ${esc(C.vDrv(v))}</b>
+    <small>${dis?'нет точек':`${v.route.length} тчк · ${L.pallets} пал${w?' · '+esc(w.name.split('·')[0].trim()):''}`}</small></label>`;
+  }).join('')}</div>
+  <label class="opt"><input type="checkbox" id="pSc" checked> Схема маршрута со складом</label>
+  <p style="font-size:10.5px;color:var(--ink3);margin-top:9px">Каждый маршрут — отдельная страница А4: склад отправления, водитель, таблица точек с окнами и паллетами, итоги и подписи.</p>`
+  :`<div class="empty">${ic('printer',38)}<b>Печатать пока нечего</b><p>Назначьте работы на машины.</p></div>`}</div>
+ <div class="mf"><button class="btn btn-ghost" data-action="print-dl" ${ws.length?'':'disabled'}>${ic('download',14)} Скачать HTML</button>
+  <button class="btn btn-primary" data-action="print-run" ${ws.length?'':'disabled'}>${ic('printer',14)} Печать</button></div>`,600);
+}
+const pSel=()=>$$('#modal input[name="pv"]:checked').map(i=>i.value);
+function routeSVG(v){
+ const lg=C.legs(v),d=lg.d,st=lg.st,a=lg.a;
+ if(!a.length)return '';
+ const W=660,H=220,Pd=32;
+ let la=Infinity,lb=-Infinity,lo=Infinity,lob=-Infinity;
+ a.forEach(j=>{la=Math.min(la,j.lat);lb=Math.max(lb,j.lat);lo=Math.min(lo,j.lng);lob=Math.max(lob,j.lng)});
+ const sLa=Math.max(lb-la,.005),sLo=Math.max(lob-lo,.005);
+ const X=j=>a.length===1?W/2:Pd+(j.lng-lo)/sLo*(W-2*Pd);
+ const Y=j=>a.length===1?H/2:H-Pd-(j.lat-la)/sLa*(H-2*Pd);
+ const col=shade(v.color,.8);
+ const path=a.map((j,i)=>(i?'L':'M')+X(j).toFixed(1)+' '+Y(j).toFixed(1)).join(' ');
+ let n='';
+ if(d){const x=X(d),y=Y(d);
+  n+=`<rect x="${x-11}" y="${y-11}" width="22" height="22" rx="5" fill="#E6F4F8" stroke="#0E7490" stroke-width="2.4"/><text x="${x}" y="${y+4}" text-anchor="middle" font-size="10" font-weight="800" fill="#0E7490">С</text><text x="${x}" y="${y-15}" text-anchor="middle" font-size="8" font-weight="800" fill="#0E7490">СКЛАД</text>`}
  n+=st.map((j,i)=>`<circle cx="${X(j)}" cy="${Y(j)}" r="10" fill="#fff" stroke="${C.heavy(j)?'#C22B45':col}" stroke-width="${C.heavy(j)?3:2.4}"/><text x="${X(j)}" y="${Y(j)+3.5}" text-anchor="middle" font-size="10" font-weight="700">${i+1}</text>`).join('');
- return `<figure class="psc"><svg viewBox="0 0 ${W} ${H}" width="100%"><path d="${path}" fill="none" stroke="${col}" stroke-width="2.4"/>${n}</svg><figcaption>Схема условная. С — склад.</figcaption></figure>`}
-function sheets(ids,sc){const date=U.dRu(),u=S.me;
- return ids.map((vid,idx)=>{const v=MS.veh(vid);if(!v)return '';const st=v.route.map(MS.job).filter(Boolean),L=C.vLoad(v),d=C.depot(v),m=C.met(v),ap=m.src!=='osrm',ov=C.over(v);
-  const dr=d?`<tr class="dep"><td class="n">С</td><td><span class="n">СКЛАД</span></td><td>${esc(d.address)}</td><td>${esc(d.contact||'—')}<br><span class="n">${esc(d.phone||'')}</span></td><td class="n">${esc(d.hours||'—')}</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td>Начало маршрута</td><td></td></tr>`:'';
+ return `<figure class="psc"><svg viewBox="0 0 ${W} ${H}" width="100%"><path d="${path}" fill="none" stroke="${col}" stroke-width="2.4"/>${n}</svg><figcaption>Схема условная, без масштаба. С — склад, красная обводка — тяжёлая работа.</figcaption></figure>`;
+}
+function sheets(ids,sc){
+ const date=dRu(),u=S.me;
+ return ids.map((vid,idx)=>{
+  const v=MS.veh(vid);if(!v)return '';
+  const st=v.route.map(MS.job).filter(Boolean),L=C.vLoad(v),d=C.depot(v),m=C.met(v),ap=m.src!=='osrm',ov=C.over(v);
+  const dr=d?`<tr class="dep"><td class="n">С</td><td><span class="n">СКЛАД</span></td><td>${esc(d.address)}</td>
+   <td>${esc(d.contact||'—')}<br><span class="n">${esc(d.phone||'')}</span></td><td class="n">${esc(d.hours||'—')}</td>
+   <td class="n">—</td><td class="n">—</td><td class="n">—</td><td>Начало маршрута</td><td></td></tr>`:'';
   return `<div class="pp"><div class="pa" style="background:linear-gradient(90deg,${v.color},transparent)"></div>
-  <div class="pt"><div class="pb">Транспортный отдел<b>МАРШРУТНЫЙ ЛИСТ № ${idx+1}</b></div><div class="pd">${date}<br>${U.tRu()}</div></div>
-  <h1>${esc(v.name)}</h1>
-  ${d?`<div class="pwh"><b>Склад отправления: ${esc(d.name)}</b><small>${esc(d.address)} · ${esc(d.hours||'')}</small></div>`:'<div class="pwarn">⚠ Склад отправления не задан.</div>'}
-  <div class="pm"><div><span>Водитель:</span><b>${esc(C.vDrv(v))}</b></div><div><span>Телефон:</span><b class="n">${esc(C.vPh(v))}</b></div>
-  <div><span>Госномер:</span><b class="n">${esc(v.plate)}</b></div><div><span>Кузов:</span><b>${D.VT[v.type]}</b></div>
-  <div><span>Лимиты:</span><b>${v.capPieces||'∞'} мест · ${v.capPallets||'∞'} пал · ${v.capWeight||'∞'} кг</b></div><div><span>Точек:</span><b>${st.length}</b></div>
-  <div><span>Пробег/время:</span><b>${ap?'≈ ':''}${f1(m.km)} км · ${fD(m.min)}</b></div><div><span>Диспетчер:</span><b>${esc(u?u.name:'—')}</b></div></div>
-  ${sc?routeSVG(v):''}<table class="ptab"><thead><tr><th style="width:6mm">№</th><th style="width:26mm">Документ / клиент</th><th style="width:34mm">Адрес</th><th style="width:22mm">Контакт</th><th style="width:14mm">Окно</th><th style="width:9mm">М/П</th><th style="width:14mm">Вес/Об.</th><th style="width:16mm">Габариты</th><th>Товар / полигон</th><th style="width:11mm">Отметка</th></tr></thead>
-  <tbody>${dr}${st.map((j,i)=>{const z=C.zoneOf(j),zw=z&&z.warehouseId?MS.wh(z.warehouseId):null;
-   return `<tr class="${C.heavy(j)?'hv':''}"><td class="n">${i+1}</td><td><span class="n">${esc(j.doc)}</span> <span class="${j.type==='delivery'?'td2':'tp2'}">${D.TYPE[j.type].g}</span><br>${esc(j.client||'—')}</td>
-   <td>${esc(j.address)}</td><td>${esc(j.contact)||'—'}<br><span class="n">${esc(j.phone)}</span></td><td class="n">${j.windowFrom?esc(j.windowFrom)+'–'+esc(j.windowTo):'—'}</td>
-   <td class="n">${j.pieces}/${j.pallets}</td><td class="n">${fI(j.weight)}/${fI(j.volWeight)}</td><td class="n">${C.dims(j)||'—'}</td>
-   <td>${esc(j.cargo)||'—'}${z?`<br><i style="color:#5A6474">${esc(z.name)}${zw?' ← '+esc(zw.name):''}</i>`:''}</td><td></td></tr>`}).join('')}</tbody>
-  <tfoot><tr><td colspan="5">ИТОГО</td><td class="n">${L.pieces}/${L.pallets}</td><td class="n">${fI(L.weight)}</td><td class="n">${f1(L.volume)} м³</td><td colspan="2">Расч. вес: ${fI(L.charge)} кг</td></tr></tfoot></table>
-  ${ov.length?`<div class="pwarn">⚠ Превышение: ${ov.join(', ')}</div>`:''}
-  <div class="pn">Расчётный вес = max(вес, объёмный). Пробег включает подачу от склада${C.R().returnWh?' и возврат':''}. Время на точку: ${C.R().serviceMin} мин. Имя полигона — из description.</div>
-  <div class="psg"><div><div class="line"></div>Диспетчер</div><div><div class="line"></div>Принял: ${esc(C.vDrv(v))}</div><div><div class="line"></div>Рейс сдал</div></div>
-  <div class="pf"><span>Маршрутный стол</span><span>лист ${idx+1} из ${ids.length}</span></div></div>`}).join('')}
-function printCSS(){let c='';for(const s of document.styleSheets){try{for(const r of s.cssRules)if(r.type===CSSRule.MEDIA_RULE&&r.conditionText==='print')for(const x of r.cssRules)c+=x.cssText+'\n'}catch(_){}}return c}
-function runPrint(){const ids=pSel();if(!ids.length){MS.toast('Выберите машину','warn');return}
- const sc=U.$('#pSc');U.$('#print').innerHTML=sheets(ids,!sc||sc.checked);MS.db.log('plan','Печать листов: '+ids.length);MS.closeM();
- setTimeout(()=>{try{window.print()}catch(_){MS.toast('Печать заблокирована — используйте HTML','warn')}},120)}
-function dlPrint(){const ids=pSel();if(!ids.length){MS.toast('Выберите машину','warn');return}const sc=U.$('#pSc');
- const h=`<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>Маршрутные листы</title><style>body{margin:0;font-family:Arial,sans-serif}#print{max-width:190mm;margin:0 auto;padding:8mm}${printCSS()}</style></head><body><div id="print">${sheets(ids,!sc||sc.checked)}</div><script>onload=()=>setTimeout(print,400)<\/script></body></html>`;
- U.dl(`listy-${U.iso()}.html`,h,'text/html;charset=utf-8');MS.toast('Листы скачаны','ok')}
-/* drag & drop */
-function initDnd(){let drag=null,drop=null;
- const clr=()=>{U.$$('.db').forEach(e=>e.classList.remove('db'));U.$$('.de').forEach(e=>e.classList.remove('de'));
-  U.$$('.dtgt').forEach(e=>e.classList.remove('dtgt'));const j=U.$('#jobs');if(j)j.classList.remove('dun')};
- document.addEventListener('dragstart',e=>{if(!MS.edit())return;const j=e.target.closest&&e.target.closest('.job'),s=e.target.closest&&e.target.closest('.stop:not(.dep):not(.nowh)');
+   <div class="pt"><div class="pb">Транспортный отдел · Маршрутный стол<b>МАРШРУТНЫЙ ЛИСТ № ${idx+1}</b></div><div class="pd">${date}<br>${tRu()}</div></div>
+   <h1>${esc(v.name)}</h1>
+   ${d?`<div class="pwh"><b>Склад отправления: ${esc(d.name)}</b><small>${esc(d.address)} · ${esc(d.hours||'график не задан')}${MS.hasC(d)?' · '+d.lat.toFixed(5)+', '+d.lng.toFixed(5):''}</small></div>`
+    :'<div class="pwarn">⚠ Склад отправления не задан — рейс начинается с первой точки.</div>'}
+   <div class="pm">
+    <div><span>Водитель:</span><b>${esc(C.vDrv(v))}</b></div><div><span>Телефон:</span><b class="n">${esc(C.vPh(v))}</b></div>
+    <div><span>Госномер:</span><b class="n">${esc(v.plate)}</b></div><div><span>Кузов:</span><b>${D.VT[v.type]}</b></div>
+    <div><span>Лимиты:</span><b>${v.capPieces||'∞'} мест · ${v.capPallets||'∞'} пал · ${v.capWeight||'∞'} кг</b></div><div><span>Точек:</span><b>${st.length}</b></div>
+    <div><span>Пробег/время:</span><b>${ap?'≈ ':''}${f1(m.km)} км · ${fD(m.min)}</b></div><div><span>Диспетчер:</span><b>${esc(u?u.name:'—')}</b></div></div>
+   ${sc?routeSVG(v):''}
+   <table class="ptab"><thead><tr><th style="width:6mm">№</th><th style="width:26mm">Документ / клиент</th><th style="width:34mm">Адрес</th><th style="width:22mm">Контакт</th><th style="width:14mm">Окно</th><th style="width:9mm">М/П</th><th style="width:14mm">Вес/Об.</th><th style="width:16mm">Габариты</th><th>Товар / полигон</th><th style="width:11mm">Отметка</th></tr></thead>
+   <tbody>${dr}${st.map((j,i)=>{
+    const z=C.zoneOf(j),zw=z&&z.warehouseId?MS.wh(z.warehouseId):null;
+    return `<tr class="${C.heavy(j)?'hv':''}"><td class="n">${i+1}</td>
+     <td><span class="n">${esc(j.doc)}</span> <span class="${j.type==='delivery'?'td2':'tp2'}">${D.TYPE[j.type].g}</span><br>${esc(j.client||'—')}</td>
+     <td>${esc(j.address)}</td><td>${esc(j.contact)||'—'}<br><span class="n">${esc(j.phone)}</span></td>
+     <td class="n">${j.windowFrom?esc(j.windowFrom)+'–'+esc(j.windowTo):'—'}</td>
+     <td class="n">${j.pieces}/${j.pallets}</td><td class="n">${fI(j.weight)}/${fI(j.volWeight)}</td>
+     <td class="n">${C.dims(j)||'—'}</td>
+     <td>${esc(j.cargo)||'—'}${z?`<br><i style="color:#5A6474">${esc(z.name)}${zw?' ← '+esc(zw.name):''}</i>`:''}</td><td></td></tr>`;
+   }).join('')}</tbody>
+   <tfoot><tr><td colspan="5">ИТОГО</td><td class="n">${L.pieces}/${L.pallets}</td><td class="n">${fI(L.weight)}</td>
+    <td class="n">${f1(L.volume)} м³</td><td colspan="2">Расч. вес: ${fI(L.charge)} кг</td></tr></tfoot></table>
+   ${ov.length?`<div class="pwarn">⚠ Превышение лимита: ${ov.join(', ')}. Требуется согласование диспетчера.</div>`:''}
+   <div class="pn">Расчётный вес = max(вес, объёмный). Пробег включает подачу от склада${C.R().returnWh?' и возврат':''}. Время на точку: ${C.R().serviceMin} мин. Имя полигона — из description.</div>
+   <div class="psg"><div><div class="line"></div>Диспетчер (подпись / ФИО)</div><div><div class="line"></div>Маршрут принял: ${esc(C.vDrv(v))}</div><div><div class="line"></div>Рейс сдал / отметка</div></div>
+   <div class="pf"><span>Маршрутный стол${MS.db.cloud()?' · Supabase':' · локально'}</span><span>${date} · лист ${idx+1} из ${ids.length}</span></div></div>`;
+ }).join('');
+}
+function runPrint(){
+ const ids=pSel();
+ if(!ids.length){MS.toast('Выберите хотя бы одну машину с точками','warn');return}
+ const sc=$('#pSc');
+ $('#print').innerHTML=sheets(ids,!sc||sc.checked);
+ MS.db.log('plan','Печать маршрутных листов: '+ids.length);
+ MS.closeM();
+ setTimeout(()=>{try{window.print()}catch(_){MS.toast('Печать заблокирована — используйте «Скачать HTML»','warn',{timeout:6000})}},140);
+}
+function dlPrint(){
+ const ids=pSel();
+ if(!ids.length){MS.toast('Выберите хотя бы одну машину с точками','warn');return}
+ const sc=$('#pSc');
+ const html=`<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>Маршрутные листы · ${dRu()}</title>
+<style>body{margin:0;background:#fff;font-family:Arial,sans-serif}#print{max-width:190mm;margin:0 auto;padding:8mm}${printCSS()}
+@media screen{.pp{border-bottom:2px dashed #C9D2E0;margin-bottom:8mm;padding-bottom:8mm}}</style></head>
+<body><div id="print">${sheets(ids,!sc||sc.checked)}</div><script>window.onload=function(){setTimeout(function(){window.print()},400)}<\/script></body></html>`;
+ dl(`marshrutnye-listy-${iso()}.html`,html,'text/html;charset=utf-8');
+ MS.toast('Листы скачаны — откройте файл, печать запустится сама','ok',{timeout:5000});
+}
+
+/* ─────────── drag & drop ─────────── */
+function initDnd(){
+ let drag=null,drop=null;
+ const clr=()=>{
+  $$('.stop.db').forEach(e=>e.classList.remove('db'));
+  $$('.vr.de').forEach(e=>e.classList.remove('de'));
+  $$('.veh.dtgt').forEach(e=>e.classList.remove('dtgt'));
+  const j=$('#jobs');if(j)j.classList.remove('dun');
+ };
+ document.addEventListener('dragstart',e=>{
+  if(!MS.edit())return;
+  const j=e.target.closest&&e.target.closest('.job');
+  const s=e.target.closest&&e.target.closest('.stop:not(.dep):not(.nowh)');
   if(j){const i=j.dataset.id;drag={ids:S.sel.has(i)&&S.sel.size>1?[...S.sel]:[i],from:'pool'};j.classList.add('dsrc')}
-  else if(s){drag={ids:[s.dataset.job],from:s.dataset.veh};s.classList.add('dsrc')}else return;
-  e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain','d')}catch(_){}});
- document.addEventListener('dragend',()=>{drag=null;drop=null;clr();U.$$('.dsrc').forEach(e=>e.classList.remove('dsrc'))});
- document.addEventListener('dragover',e=>{if(!drag)return;clr();drop=null;const ve=e.target.closest&&e.target.closest('.veh'),pe=e.target.closest&&e.target.closest('#jobs');
-  if(ve){e.preventDefault();ve.classList.add('dtgt');const v=MS.veh(ve.dataset.id);if(!v)return;const ol=ve.querySelector('.vr');let idx=v.route.length;
-   if(ol&&v.expanded){const li=[...ol.querySelectorAll('.stop:not(.dep):not(.nowh)')],i=li.findIndex(l=>e.clientY<l.getBoundingClientRect().top+l.offsetHeight/2);
-    idx=i<0?li.length:i;i<0?ol.classList.add('de'):li[i].classList.add('db')}
-   drop={vid:v.id,idx}}else if(pe&&drag.from!=='pool'){e.preventDefault();pe.classList.add('dun');drop={un:true}}});
- document.addEventListener('drop',async e=>{if(!drag)return;e.preventDefault();const p=drag,t=drop;drag=null;drop=null;clr();
-  U.$$('.dsrc').forEach(x=>x.classList.remove('dsrc'));if(!t)return;
-  if(t.un){C.unassign(p.ids);return}const v=MS.veh(t.vid);if(!v)return;
-  if(p.from===t.vid){const rb=v.route.slice(0,t.idx).filter(i=>p.ids.includes(i)).length,rest=v.route.filter(i=>!p.ids.includes(i)),at=cl(t.idx-rb,0,rest.length);
-   const bf=MS.snap(['jobs'],{jobs:v.route});v.route=[...rest.slice(0,at),...p.ids,...rest.slice(at)];
-   v.route.forEach((x,i)=>{const j=MS.job(x);if(j)j.routeOrder=i+1});MS.render();
-   try{await MS.db.reorder(v.id,v.route);MS.pushU('порядок точек',bf)}catch(er){MS.errT('Ошибка',er)}}
-  else C.assign(p.ids,t.vid,t.idx)});
- const p=U.$('#jobs');let d=0;
+  else if(s){drag={ids:[s.dataset.job],from:s.dataset.veh};s.classList.add('dsrc')}
+  else return;
+  e.dataTransfer.effectAllowed='move';
+  try{e.dataTransfer.setData('text/plain','ms-drag')}catch(_){}
+ });
+ document.addEventListener('dragend',()=>{drag=null;drop=null;clr();$$('.dsrc').forEach(e=>e.classList.remove('dsrc'))});
+ document.addEventListener('dragover',e=>{
+  if(!drag)return;
+  clr();drop=null;
+  const ve=e.target.closest&&e.target.closest('.veh');
+  const pe=e.target.closest&&e.target.closest('#jobs');
+  if(ve){
+   e.preventDefault();e.dataTransfer.dropEffect='move';ve.classList.add('dtgt');
+   const v=MS.veh(ve.dataset.id);if(!v)return;
+   const ol=ve.querySelector('.vr');let idx=v.route.length;
+   if(ol&&v.expanded){
+    const li=[...ol.querySelectorAll('.stop:not(.dep):not(.nowh)')];
+    const i=li.findIndex(l=>e.clientY<l.getBoundingClientRect().top+l.offsetHeight/2);
+    idx=i<0?li.length:i;
+    if(i<0)ol.classList.add('de');else li[i].classList.add('db');
+   }
+   drop={vid:v.id,idx};
+  }else if(pe&&drag.from!=='pool'){
+   e.preventDefault();e.dataTransfer.dropEffect='move';pe.classList.add('dun');drop={un:true};
+  }
+ });
+ document.addEventListener('drop',async e=>{
+  if(!drag)return;
+  e.preventDefault();
+  const p=drag,t=drop;drag=null;drop=null;clr();
+  $$('.dsrc').forEach(x=>x.classList.remove('dsrc'));
+  if(!t)return;
+  if(t.un){C.unassign(p.ids);return}
+  const v=MS.veh(t.vid);if(!v)return;
+  if(p.from===t.vid){
+   const rb=v.route.slice(0,t.idx).filter(i=>p.ids.includes(i)).length;
+   const rest=v.route.filter(i=>!p.ids.includes(i));
+   const at=cl(t.idx-rb,0,rest.length);
+   const next=[...rest.slice(0,at),...p.ids,...rest.slice(at)];
+   if(next.join('|')===v.route.join('|'))return;
+   const bf=MS.snap(['jobs'],{jobs:v.route});
+   v.route=next;v.route.forEach((x,i)=>{const j=MS.job(x);if(j)j.routeOrder=i+1});
+   MS.render();
+   try{await MS.db.reorder(v.id,v.route);MS.pushU('порядок точек',bf)}
+   catch(er){MS.errT('Ошибка',er);await MS.db.load();MS.render()}
+  }else C.assign(p.ids,t.vid,t.idx);
+ });
+ const p=$('#jobs');let d=0;
  p.addEventListener('dragenter',e=>{if([...e.dataTransfer.types].includes('Files')){d++;p.classList.add('dfile');e.preventDefault()}});
  p.addEventListener('dragleave',()=>{d=Math.max(0,d-1);if(!d)p.classList.remove('dfile')});
  p.addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault()});
- p.addEventListener('drop',e=>{d=0;p.classList.remove('dfile');if(e.dataTransfer.files&&e.dataTransfer.files.length){e.preventDefault();importFile(e.dataTransfer.files[0])}});
- document.addEventListener('dblclick',e=>{const r=e.target.closest&&e.target.closest('.job');if(r&&!e.target.closest('input,button'))openDrawer(r.dataset.id)})}
-/* действия */
-const toggle=(i,f)=>{const on=f===undefined?!S.sel.has(i):f;on?S.sel.add(i):S.sel.delete(i);renderSel();MS.geo.sync()};
-const setSel=(ids,add)=>{if(!add)S.sel.clear();ids.forEach(i=>S.sel.add(i));renderSel();MS.geo.sync()};
+ p.addEventListener('drop',e=>{
+  d=0;p.classList.remove('dfile');
+  if(e.dataTransfer.files&&e.dataTransfer.files.length){e.preventDefault();importFile(e.dataTransfer.files[0])}
+ });
+ document.addEventListener('dblclick',e=>{
+  const r=e.target.closest&&e.target.closest('.job');
+  if(r&&!e.target.closest('input,button'))openDrawer(r.dataset.id);
+ });
+}
+
+/* ─────────── действия ─────────── */
 MS.act('row-sel',(el,e)=>{if(e.target.closest('input,button'))return;toggle(el.dataset.id)});
 MS.act('open-job',el=>openDrawer(el.dataset.id));
 MS.act('add-job',()=>{if(MS.guard())openDrawer(null)});
 MS.act('drawer-close',closeDrawer);
 MS.act('job-save',saveDrawer);
 MS.act('job-delete',el=>C.delJobs([el.dataset.id]));
-MS.act('job-show',el=>{const j=MS.job(el.dataset.id);if(j&&MS.hasC(j)&&MS.geo.ready()){if(innerWidth<=1120)closeDrawer();MS.geo.fitAll()}});
-MS.act('job-pick',()=>{if(MS.geo.ready()&&MS.guard()&&!drNew)MS.geo.startPick('job',drId)});
+MS.act('job-show',el=>{
+ const j=MS.job(el.dataset.id);
+ if(!j||!MS.hasC(j)||!MS.geo.ready())return;
+ if(innerWidth<=1120)closeDrawer();
+ const p=0.004;
+ MS.geo.fitFeatures([{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[[
+  [j.lng-p,j.lat-p],[j.lng+p,j.lat-p],[j.lng+p,j.lat+p],[j.lng-p,j.lat+p],[j.lng-p,j.lat-p]]]}}]);
+});
+MS.act('job-pick',()=>{if(MS.geo.ready()&&MS.guard()&&!drNew)MS.geo.startPick('job',drId);else if(!MS.geo.ready())MS.toast('Карта недоступна','warn')});
 MS.act('job-geo',el=>{const j=MS.job(el.dataset.id);if(j)MS.geo.geocode([j])});
-MS.act('type-seg',el=>{if(!MS.edit())return;const t=el.dataset.t;U.$$('#drawer .seg button').forEach(b=>b.className='');el.className=t==='delivery'?'od':'op';
- if(!drNew&&drId){const j=MS.job(drId);if(j&&j.type!==t){if(!drU){MS.pushU('правка',MS.snap(['jobs'],{jobs:[j.id]}));drU=true}
-  j.type=t;MS.render();MS.db.saveJobs([j]).catch(()=>{})}}});
+MS.act('type-seg',el=>{
+ if(!MS.edit())return;
+ const t=el.dataset.t;
+ $$('#drawer .seg button').forEach(b=>{b.className=''});
+ el.className=t==='delivery'?'od':'op';
+ if(drNew){
+  const di=$('#drawer [data-df="doc"]');
+  if(di&&/^(НК|ЗК)-\d+$/.test(di.value))di.value=sugDoc(t);
+  return;
+ }
+ if(!drId)return;
+ const j=MS.job(drId);
+ if(j&&j.type!==t){
+  if(!drU){MS.pushU('правка карточки',MS.snap(['jobs'],{jobs:[j.id]}));drU=true}
+  j.type=t;MS.render();
+  MS.db.saveJobs([j]).catch(e=>MS.errT('Не сохранено',e));
+ }
+});
 MS.act('sel-clear',()=>{S.sel.clear();renderSel();MS.geo.sync()});
-MS.act('bulk-assign',el=>{if(!MS.guard())return;const s=U.$(el.dataset.src==='m'?'#asgM':'#asgP');
- if(!s.value){MS.toast('Выберите машину','warn');return}C.assign([...S.sel],s.value)});
+MS.act('bulk-assign',el=>{
+ if(!MS.guard())return;
+ const s=$(el.dataset.src==='m'?'#asgM':'#asgP');
+ if(!s.value){MS.toast('Выберите машину в списке рядом с кнопкой','warn',{timeout:2800});s.focus();return}
+ C.assign([...S.sel],s.value);
+});
 MS.act('bulk-unassign',()=>C.unassign([...S.sel]));
 MS.act('bulk-delete',()=>C.delJobs([...S.sel]));
 MS.act('sort-dir',()=>{S.f.dir*=-1;renderFilters();renderList();renderSel()});
-MS.act('search-clear',()=>{S.f.q='';renderFilters();renderList();renderSel()});
-MS.act('filters-reset',()=>{S.f={q:'',type:'all',status:'all',vehicle:'all',sort:'doc',dir:1,twFrom:0,twTo:1439,twNone:true,twOn:false};S.set.heavy='all';MS.render();MS.db.saveSet()});
+MS.act('search-clear',()=>{S.f.q='';renderFilters();renderList();renderSel();$('#q').focus()});
+MS.act('filters-reset',()=>{
+ S.f={q:'',type:'all',status:'all',vehicle:'all',sort:'doc',dir:1,twFrom:0,twTo:1439,twNone:true,twOn:false};
+ S.set.heavy='all';MS.render();MS.db.saveSet();
+});
 MS.act('heavy-mode',el=>{S.set.heavy=el.dataset.m;renderStats();renderList();renderSel();MS.geo.sync();MS.db.saveSet()});
-MS.act('time-apply',()=>{S.f.twFrom=tm(U.$('#twFrom').value)??0;S.f.twTo=tm(U.$('#twTo').value)??1439;S.f.twNone=U.$('#twNone').checked;
- S.f.twOn=S.f.twFrom>0||S.f.twTo<1439;renderList();renderSel();MS.toast(S.f.twOn?`Окно ${mt(S.f.twFrom)}–${mt(S.f.twTo)}`:'Фильтр окна сброшен','info',{timeout:2200})});
+MS.act('time-apply',()=>{
+ S.f.twFrom=tm($('#twFrom').value)??0;
+ S.f.twTo=tm($('#twTo').value)??1439;
+ S.f.twNone=$('#twNone').checked;
+ S.f.twOn=S.f.twFrom>0||S.f.twTo<1439;
+ renderList();renderSel();
+ MS.toast(S.f.twOn?`Окно ${mt(S.f.twFrom)}–${mt(S.f.twTo)}`:'Фильтр окна сброшен','info',{timeout:2400});
+});
 MS.act('time-reset',()=>{S.f.twFrom=0;S.f.twTo=1439;S.f.twNone=true;S.f.twOn=false;renderFilters();renderList();renderSel()});
-MS.act('view-save-open',()=>{U.$('#vpop').classList.add('open');U.$('#vname').focus()});
-MS.act('view-save-confirm',async()=>{const n=U.$('#vname').value.trim();if(!n)return;const v={id:uid(),name:n,f:{...S.f}};
- S.views.push(v);U.$('#vpop').classList.remove('open');renderViews();try{await MS.db.saveView(v)}catch(e){MS.errT('Ошибка',e)}});
-MS.act('view-apply',el=>{const v=S.views.find(x=>x.id===el.dataset.id);if(v){S.f={...v.f};renderFilters();renderList();renderSel();renderViews()}});
-MS.act('view-del',async el=>{S.views=S.views.filter(x=>x.id!==el.dataset.id);renderViews();try{await MS.db.delView(el.dataset.id)}catch(_){}});
+MS.act('view-save-open',()=>{$('#vpop').classList.add('open');$('#vname').value='';setTimeout(()=>$('#vname').focus(),50)});
+MS.act('view-save-confirm',async()=>{
+ const n=$('#vname').value.trim();
+ if(!n){MS.toast('Введите название вида','warn');return}
+ const v={id:uid(),name:n,f:{...S.f}};
+ S.views.push(v);if(S.views.length>10)S.views.shift();
+ $('#vpop').classList.remove('open');renderViews();
+ try{await MS.db.saveView(v);MS.toast(`Вид «${esc(n)}» сохранён`,'ok',{timeout:2400})}catch(e){MS.errT('Ошибка',e)}
+});
+MS.act('view-apply',el=>{
+ const v=S.views.find(x=>x.id===el.dataset.id);
+ if(v){S.f={...v.f};renderFilters();renderList();renderSel();renderViews()}
+});
+MS.act('view-del',async el=>{
+ S.views=S.views.filter(x=>x.id!==el.dataset.id);renderViews();
+ try{await MS.db.delView(el.dataset.id)}catch(_){}
+});
 MS.act('open-import',()=>impModal());
-MS.act('file-pick',()=>U.$('#fJobs').click());
+MS.act('file-pick',()=>$('#fJobs').click());
 MS.act('imp-back',()=>impModal());
 MS.act('imp-ok',impOK);
 MS.act('exp-tpl',expTpl);
 MS.act('exp-csv',()=>{MS.pop('mpop',false);expCSV()});
 MS.act('exp-json',()=>{MS.pop('mpop',false);expJSON()});
-MS.act('load-proj',()=>{MS.pop('mpop',false);if(MS.guard())U.$('#fProj').click()});
-MS.act('autoplan',C.autoPlan);
+MS.act('load-proj',()=>{MS.pop('mpop',false);if(MS.guard())$('#fProj').click()});
+MS.act('autoplan',()=>C.autoPlan());
 MS.act('open-print',()=>printModal());
 MS.act('print-run',runPrint);
 MS.act('print-dl',dlPrint);
 MS.act('panel-jobs',()=>{document.body.classList.toggle('jo2');document.body.classList.remove('fo')});
 MS.act('panel-fleet',()=>{document.body.classList.toggle('fo');document.body.classList.remove('jo2')});
-MS.act('zone-sel',el=>{const z=S.zones.find(x=>x.id===el.dataset.id);if(!z)return;MS.geo.closePopups();
- setSel(C.jZone(z).map(j=>j.id));MS.toast(`Выделено: ${S.sel.size}`,'info',{timeout:2200});if(S.ui.tab==='rules')MS.go('plan')});
+MS.act('zone-sel',el=>{
+ const z=S.zones.find(x=>x.id===el.dataset.id);if(!z)return;
+ MS.geo.closePopups();setSel(C.jZone(z).map(j=>j.id));
+ MS.toast(`Выделено работ полигона: ${S.sel.size}`,'info',{timeout:2400});
+ if(S.ui.tab==='rules')MS.go('plan');
+});
 MS.act('zone-assign',el=>C.zoneAssign(el.dataset.id));
 MS.act('stop-up',el=>C.moveStop(el.dataset.veh,el.dataset.job,-1));
 MS.act('stop-down',el=>C.moveStop(el.dataset.veh,el.dataset.job,1));
 MS.act('stop-remove',el=>C.unassign([el.dataset.job]));
 MS.act('veh-opt',el=>C.optimize(el.dataset.id));
 MS.act('veh-print',el=>printModal(el.dataset.id));
-MS.act('veh-plan',el=>{MS.go('plan');setTimeout(()=>MS.geo.fitVeh(el.dataset.id),160)});
+MS.act('veh-plan',el=>{MS.go('plan');setTimeout(()=>MS.geo.fitVeh(el.dataset.id),170)});
+
 MS.onChange('sel-check',el=>toggle(el.dataset.id,el.checked));
-MS.onChange('sel-all',el=>{const v=visJobs().map(j=>j.id);el.checked?setSel(v,true):(v.forEach(i=>S.sel.delete(i)),renderSel();MS.geo.sync())});
-MS.onChange('pall',el=>U.$$('#modal input[name="pv"]:not(:disabled)').forEach(c=>c.checked=el.checked));
-MS.onInput('q',qDeb);
+MS.onChange('sel-all',el=>{
+ const v=visJobs().map(j=>j.id);
+ if(el.checked)setSel(v,true);
+ else{v.forEach(i=>S.sel.delete(i));renderSel();MS.geo.sync()}
+});
+MS.onChange('pall',el=>$$('#modal input[name="pv"]:not(:disabled)').forEach(c=>{c.checked=el.checked}));
+MS.onChange('df',drawerField);
+MS.onInput('q',deb(()=>{
+ S.f.q=$('#q').value;
+ $('#sclear').style.display=S.f.q?'block':'none';
+ renderList();renderSel();renderViews();
+},130));
+
 MS.registerTab({id:'plan',title:'Планирование',icon:'map',mount,render});
-MS.tabs.plan={render,renderList,renderSel,toggle,setSel,openDrawer,closeDrawer,drawerId:()=>drId,importFile,printModal,expCSV,expJSON,expTpl,loadProj,visJobs};
+MS.tabs.plan={render,renderList,renderSel,toggle,setSel,openDrawer,closeDrawer,drawerId:()=>drId,
+ importFile,printModal,expCSV,expJSON,expTpl,loadProj,visJobs};
 })();
