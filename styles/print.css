@@ -1,0 +1,31 @@
+#print{display:none}
+@media print{
+@page{size:A4 portrait;margin:9mm}
+body{overflow:visible;background:#fff!important}body::after{display:none!important}
+body>*:not(#print){display:none!important}
+#print{display:block!important;color:#14181F;font-family:'Manrope',Arial,sans-serif}
+.pp{page-break-after:always;padding:2mm 0}.pp:last-child{page-break-after:auto}
+.pa{height:4px;border-radius:2px;margin-bottom:9px;print-color-adjust:exact}
+.pt{display:flex;justify-content:space-between;gap:10px;margin-bottom:7px}
+.pb{font:800 9px 'Manrope';letter-spacing:.14em;text-transform:uppercase;color:#5A6474}
+.pb b{display:block;font-size:13px;color:#14181F;margin-top:2px}
+.pd{font:600 9.5px 'JetBrains Mono',monospace;color:#5A6474;text-align:right}
+.pp h1{font:800 16px 'Manrope';margin:2px 0 7px}
+.pwh{border:1px solid #0E7490;border-left:4px solid #0E7490;border-radius:8px;padding:6px 11px;margin-bottom:8px;font-size:9.5px;print-color-adjust:exact}
+.pwh b{font-size:11px}.pwh small{display:block;color:#5A6474;margin-top:2px}
+.pm{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;border:1px solid #C9D2E0;border-radius:8px;padding:7px 11px;margin-bottom:8px;font-size:9.5px}
+.pm div{display:flex;gap:6px}.pm span{color:#5A6474;min-width:92px}
+.psc{border:1px solid #C9D2E0;border-radius:8px;padding:5px;margin-bottom:8px;print-color-adjust:exact}
+.psc figcaption{font:600 8px 'Manrope';color:#8A93A3;text-align:right}
+.ptab{width:100%;border-collapse:collapse;font-size:8.6px}
+.ptab th{background:#EEF2F7;border:1px solid #C9D2E0;padding:3px 4px;font:800 7.2px 'Manrope';text-transform:uppercase;color:#3A4354;text-align:left;print-color-adjust:exact}
+.ptab td{border:1px solid #C9D2E0;padding:3px 4px;vertical-align:top}
+.ptab tr.dep td{background:#E6F4F8!important;font-weight:700;print-color-adjust:exact}
+.ptab tr.hv td{background:#FFF4EC!important;print-color-adjust:exact}
+.ptab .n{font-family:'JetBrains Mono',monospace;font-weight:600;white-space:nowrap}
+.ptab tfoot td{background:#EEF2F7!important;font-weight:800;print-color-adjust:exact}
+.td2{color:#B26A00;font-weight:800}.tp2{color:#0E7490;font-weight:800}
+.pwarn{color:#C22B45;font:800 9px 'Manrope';margin:4px 0}.pn{font-size:7.6px;color:#8A93A3;margin-bottom:10px}
+.psg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-top:14px;font-size:9px;color:#3A4354}
+.psg .line{border-bottom:1px solid #3A4354;height:20px;margin-bottom:3px}
+.pf{margin-top:10px;font:500 7.5px 'JetBrains Mono',monospace;color:#8A93A3;display:flex;justify-content:space-between}}
