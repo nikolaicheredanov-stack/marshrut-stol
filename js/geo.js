@@ -1,4 +1,4 @@
-/* Карта: подложка, точки по типу работ с группировкой, склады, полигоны, маршруты, OSRM, рамка/лассо, геокодирование */
+/* Карта: подложка, точки по типу работ, номера остановок, склады, полигоны, маршруты, OSRM, рамка/лассо, геокодирование */
 MS.geo=(function(){
 const {S,U,D}=MS,{esc,fI,f1,fD,hav,pip,shade,deb,mt}=U,C=MS.calc;
 const MAP_KEY='ZAE5X25k4wZIZxszpEMp';
@@ -34,7 +34,7 @@ function buildTB(){const e=U.$('#mtb');if(!e)return;
  <button class="tb ${bmO?'tg':''}" data-action="base" title="Подложка">${MS.ic('map',18)}</button>
  <button class="tb ${S.set.wh?'tg':''}" data-action="tog-wh" title="Склады">${MS.ic('home',18)}</button>
  <button class="tb ${S.set.routes?'tg':''}" data-action="tog-routes" title="Маршруты">${MS.ic('route',18)}</button>
- <button class="tb ${S.set.zones?'tg':''}" data-action="tog-zones" title="Полигоны зон">${MS.ic('poly',18)}</button>
+ <button class="tb ${S.set.zones?'tg':''}" data-action="tog-zones" title="Полигоны зон (управление во вкладке «Правила»)">${MS.ic('poly',18)}</button>
  <button class="tb ${C.groupOn()?'tg':''}" data-action="grp-toggle" title="Группировать работы в одной точке">${MS.ic('layers',18)}</button>`;
  if(!map)e.querySelectorAll('.tb').forEach(b=>{b.disabled=true})}
 function init(){if(map)return;if(typeof L==='undefined'){const f=U.$('#mfall');if(f)f.style.display='flex';prov('off');buildTB();return}
@@ -61,7 +61,9 @@ function mkHTML(g){
  const style=g.mixed?'':`--c:${PT[g.type]||'#93A3C0'}`;
  const glyph=g.mixed?'⇅':D.TYPE[g.type].g;
  const veh=g.vehicles.length===1?MS.veh(g.vehicles[0]):null;
+ const no=veh?C.stopNo(g.jobs[0]):0;
  let extra=`<i class="mk-c${g.n>1?' many':''}${veh?' veh':''}"${veh?` style="--bc:${mc(veh.color)}"`:''}>${g.n}</i>`;
+ if(no)extra+=`<i class="mk-no"${veh?` style="--bc:${mc(veh.color)}"`:''}>${no}</i>`;
  if(g.vehicles.length>1)extra+=`<span class="mk-vs">${g.vehicles.slice(0,4).map(id=>{const v=MS.veh(id);return `<i style="--vc:${v?mc(v.color):'#888'}"></i>`}).join('')}</span>`;
  return `<div class="${cls.join(' ')}" style="${style}">${glyph}${extra}</div>`;
 }
@@ -71,7 +73,9 @@ function mkTip(g){
  const z=g.zone,zw=z&&z.warehouseId?MS.wh(z.warehouseId):null;
  const win=g.wFrom!=null?`<span class="mono">${mt(g.wFrom)}–${mt(g.wTo)}</span>`:dash;
  const types=g.mixed?`${g.del} дост. · ${g.pick} сбор.`:(g.type==='delivery'?`${g.del} доставка`:`${g.pick} сбор`);
- const assign=g.assigned===0?'не назначены':(g.assigned===g.n?(g.vehicles.length===1?esc((MS.veh(g.vehicles[0])||{}).name||''):`${g.vehicles.length} машины`):`${g.assigned} из ${g.n}`);
+ const veh=g.vehicles.length===1?MS.veh(g.vehicles[0]):null;
+ const no=veh?C.stopNo(g.jobs[0]):0;
+ const assign=g.assigned===0?'не назначены':(g.assigned===g.n?(veh?esc(veh.name):`${g.vehicles.length} машины`):`${g.assigned} из ${g.n}`);
  const clients=g.clients.length?esc(g.clients.slice(0,3).join(', '))+(g.clients.length>3?` +${g.clients.length-3}`:''):dash;
  const phones=g.phones.length?`<span class="mono">${esc(g.phones.slice(0,2).join(', '))}</span>${g.phones.length>2?` +${g.phones.length-2}`:''}`:dash;
  const docs=g.docs.slice(0,8).map(d=>`<span class="docchip">${esc(d)}</span>`).join(' ')+(g.docs.length>8?` <span class="docchip more">+${g.docs.length-8}</span>`:'');
@@ -80,7 +84,7 @@ function mkTip(g){
   : `<b>${esc(g.docs[0])}</b><span class="ttd ${g.type}">${D.TYPE[g.type].g} ${D.TYPE[g.type].s}</span>`;
  return `<div class="tipWrap">
   <div class="tipHead">${head}${g.heavy?'<span class="tipHeavy">тяжёлая</span>':''}
-   ${g.vehicles.length===1&&g.orders.length?`<span class="tipVeh" style="--vc:${mc((MS.veh(g.vehicles[0])||{}).color||'#888')}">№${Math.min(...g.orders)} · ${esc((MS.veh(g.vehicles[0])||{}).name||'')}</span>`:''}</div>
+   ${no?`<span class="tipVeh" style="--vc:${mc(veh.color)}">Точка №${no} · ${esc(veh.name)}</span>`:''}</div>
   <div class="tipGrid">
    ${cell(g.n>1?'Работ в точке':'Клиент',g.n>1?`<span class="mono">${g.n}</span> · ${types}`:(esc(g.clients[0]||'')||dash))}
    ${cell('Телефон',phones)}
@@ -92,6 +96,7 @@ function mkTip(g){
    ${cell('Полигон и склад',z?esc(z.name)+(zw?` <span class="tipWh">← ${esc(zw.name)}</span>`:''):dash)}
    ${g.n>1?cell('Клиенты',clients,true):cell('Адрес',esc(g.address),true)}
    ${g.n>1?`<div class="tipCell full"><span class="tipLbl">Документы</span><span class="tipVal tipDocs">${docs}</span></div>`:''}
+   <div class="tipCell full"><span class="tipLbl">Подсказка</span><span class="tipVal" style="font-size:10.5px;color:var(--ink3)">Двойной клик — карточка работы${g.n>1?' · в точке несколько работ, откроется первая со ссылкой на остальные':''}</span></div>
   </div></div>`;
 }
 function syncMk(){
@@ -100,13 +105,15 @@ function syncMk(){
  const alive=new Set();
  gs.forEach(g=>{
   alive.add(g.key);
-  const sg=[g.key,g.n,g.type,g.heavy?1:0,g.sel,g.vehicles.join(','),g.orders.join(','),S.set.theme,
+  const veh=g.vehicles.length===1?MS.veh(g.vehicles[0]):null;
+  const no=veh?C.stopNo(g.jobs[0]):0;
+  const sg=[g.key,g.n,g.type,g.heavy?1:0,g.sel,g.vehicles.join(','),no,S.set.theme,
    g.docs.join('|'),g.clients.join('|'),g.phones.join('|'),g.wFrom,g.wTo,g.lat,g.lng,g.zone?g.zone.id:'-'].join('~');
   let m=mkM.get(g.key);
   if(!m){
    m=L.marker([g.lat,g.lng],{icon:L.divIcon({className:'',html:mkHTML(g),iconSize:[26,26],iconAnchor:[13,13]}),riseOnHover:true,keyboard:false});
    m.on('click',()=>{if(tool==='cursor'&&!pick)MS.tabs.plan.toggleGroup(g.key)});
-   m.on('dblclick',()=>{if(tool==='cursor'&&!pick)MS.tabs.plan.openGroup(g.key)});
+   m.on('dblclick',()=>{if(tool==='cursor'&&!pick)MS.tabs.plan.openDrawer(g.jobs[0].id)});
    m.bindTooltip(mkTip(g),{className:'jtip',direction:'top',offset:[0,-15],opacity:1});
    mL.addLayer(m);mkM.set(g.key,m);mkS.set(g.key,sg);
   }else if(mkS.get(g.key)!==sg){
@@ -117,6 +124,18 @@ function syncMk(){
   m.setZIndexOffset(g.sel?1000:g.heavy?600:g.n>1?500:400);
  });
  [...mkM.keys()].forEach(k=>{if(!alive.has(k)){mL.removeLayer(mkM.get(k));mkM.delete(k);mkS.delete(k)}});
+}
+function ping(key){
+ if(!map)return;
+ const g=C.groups(S.jobs.filter(MS.hasC)).find(x=>x.key===key)||C.groups(S.jobs.filter(MS.hasC),true).find(x=>x.key===key);
+ if(!g)return;
+ const p=0.0035;
+ try{map.fitBounds(L.latLngBounds([[g.lat-p,g.lng-p],[g.lat+p,g.lng+p]]),{padding:[70,70],maxZoom:16})}catch(_){}
+ const m=mkM.get(key);
+ if(m){
+  m.setIcon(L.divIcon({className:'',html:mkHTML(g).replace('class="mk','class="mk pop'),iconSize:[26,26],iconAnchor:[13,13]}));
+  setTimeout(()=>{const cur=mkM.get(key);if(cur){cur.setIcon(L.divIcon({className:'',html:mkHTML(g),iconSize:[26,26],iconAnchor:[13,13]}));mkS.delete(key);syncMk()}},620);
+ }
 }
 function syncWh(){if(!map)return;const sg=S.set.wh+S.set.theme+S.warehouses.map(w=>[w.id,w.lat,w.lng,w.color,w.status].join(':')).join('|');
  if(sg===whSig)return;whSig=sg;wL.clearLayers();if(!S.set.wh)return;
@@ -130,14 +149,14 @@ function syncWh(){if(!map)return;const sg=S.set.wh+S.set.theme+S.warehouses.map(
   m.bindPopup(()=>whPop(w),{maxWidth:300});wL.addLayer(m)})}
 function whPop(w){const zs=C.whZones(w.id),vs=C.whVehs(w.id);
  return `<div class="zpt"><i style="background:${w.color};border-radius:4px"></i>${esc(w.name)}</div><div class="zpm">${esc(w.address)}<br>${esc(w.hours||'график не задан')}${w.phone?' · '+esc(w.phone):''}<br>Полигонов: <b>${zs.length}</b> · машин: <b>${vs.length}</b> · точек: <b>${C.whStops(w.id)}</b>${w.status==='closed'?'<br><span style="color:var(--danger)">Склад закрыт</span>':''}</div>
- <div class="zpb"><button class="btn btn-sm" data-action="wh-fit" data-id="${w.id}">${MS.ic('fit',13)} Показать</button>${MS.edit()?`<button class="btn btn-sm btn-primary" data-action="wh-edit" data-id="${w.id}">${MS.ic('pen',13)} Изменить</button>`:''}</div>`}
+ <div class="zpb"><button class="btn btn-sm" data-action="wh-fit" data-id="${w.id}">${MS.ic('fit',13)} Показать</button>${MS.admin()?`<button class="btn btn-sm btn-primary" data-action="wh-edit" data-id="${w.id}">${MS.ic('pen',13)} Изменить</button>`:''}</div>`}
 function syncRoutes(){if(!map)return;rL.clearLayers();
- S.vehicles.forEach(v=>{const{d,st,a}=C.legs(v),sg=C.sig(v),c=osrm.get(sg);
-  C.metrics.set(v.id,c?{km:c.km,min:c.min+C.R().serviceMin*st.length,src:'osrm'}:C.fbMet(v));
+ S.vehicles.forEach(v=>{const{d,pts,a}=C.legs(v),sg=C.sig(v),c=osrm.get(sg);
+  C.metrics.set(v.id,c?{km:c.km,min:c.min+C.R().serviceMin*v.route.length,src:'osrm'}:C.fbMet(v));
   if(!S.set.routes||!v.showRoute||a.length<2)return;const ll=c?c.ll:a.map(j=>[j.lat,j.lng]),col=mc(v.color);
   rL.addLayer(L.polyline(ll,{color:col,weight:9,opacity:S.set.theme==='day'?.24:.16,interactive:false}));
   rL.addLayer(L.polyline(ll,{color:col,weight:3.2,opacity:.95,interactive:false,className:'flow'}));
-  if(d&&st.length&&!c)rL.addLayer(L.polyline([[d.lat,d.lng],[st[0].lat,st[0].lng]],{color:mc(d.color),weight:2,opacity:.7,interactive:false,className:'supply'}))});
+  if(d&&pts.length&&!c)rL.addLayer(L.polyline([[d.lat,d.lng],[pts[0].lat,pts[0].lng]],{color:mc(d.color),weight:2,opacity:.7,interactive:false,className:'supply'}))});
  schedOSRM()}
 const schedOSRM=deb(fetchOSRM,500);
 function fetchOSRM(){if(!S.set.routes)return;S.vehicles.forEach(v=>{if(!v.showRoute)return;const{a}=C.legs(v);if(a.length<2)return;
@@ -155,17 +174,16 @@ function syncZones(){if(!map)return;
   if(z.visible===false)return;
   const c=mc(z.color);
   const g=L.geoJSON(z.geojson,{style:{color:c,weight:1.8,dashArray:'6 5',fillColor:c,fillOpacity:f},onEachFeature:(x,l)=>{
-   l.on('mouseover',()=>l.setStyle({fillOpacity:h,weight:2.6}));
+   l.on('mouseover',()=>{if(!pick)l.setStyle({fillOpacity:h,weight:2.6})});
    l.on('mouseout',()=>l.setStyle({fillOpacity:f,weight:1.8}));
    l.bindPopup(()=>zPop(z),{maxWidth:310})}});
   zL.addLayer(g);zLs.push(g);
  })}
-function zPop(z){const ins=C.jZone(z),fr=ins.filter(j=>!j.vehicleId),v=z.vehicleId?MS.veh(z.vehicleId):null,w=z.warehouseId?MS.wh(z.warehouseId):null,src=U.polyName(z.props,null).src;
+function zPop(z){const ins=C.jZone(z),fr=ins.filter(j=>!j.vehicleId),v=z.vehicleId?MS.veh(z.vehicleId):null,w=z.warehouseId?MS.wh(z.warehouseId):null;
  const pts=C.groups(ins).filter(g=>g.n>1).length;
  return `<div class="zpt"><i style="background:${z.color}"></i>${esc(z.name)}</div>
- <div class="zpm">${z.layerName?esc(z.layerName)+' · ':''}полигон ${(z.fIndex??0)+1} · ≈ ${fI(C.zArea(z))} км²<br>Работ: <b>${ins.length}</b> · свободно: <b>${fr.length}</b> · паллет: <b>${fI(ins.reduce((s,j)=>s+U.num(j.pallets),0))}</b>${pts?`<br>Точек с несколькими работами: <b>${pts}</b>`:''}${src?`<br><span style="color:var(--ink3)">имя из <span class="mono">${esc(src)}</span></span>`:''}${v?`<br>Курьер: ${esc(C.vDrv(v))}`:''}</div>
- <div class="zps"><label>Склад обслуживания полигона</label><select data-zwh="${z.id}" ${MS.edit()&&S.cap.zoneWh?'':'disabled'}><option value="">— не задан —</option>${S.warehouses.map(x=>`<option value="${x.id}" ${z.warehouseId===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>
- <div class="zpb"><button class="btn btn-sm" data-action="zone-sel" data-id="${z.id}">${MS.ic('cursor',13)} Выделить</button>${MS.edit()&&(v||w)&&fr.length?`<button class="btn btn-sm btn-primary" data-action="zone-assign" data-id="${z.id}">${MS.ic('zap',13)} Назначить</button>`:''}${MS.edit()?`<button class="btn btn-sm" data-action="zone-edit" data-id="${z.id}">${MS.ic('pen',13)}</button>`:''}</div>`}
+ <div class="zpm">${z.layerName?esc(z.layerName)+' · ':''}полигон ${(z.fIndex??0)+1} · ≈ ${fI(C.zArea(z))} км²<br>Работ: <b>${ins.length}</b> · свободно: <b>${fr.length}</b>${pts?` · общих точек: <b>${pts}</b>`:''}<br>Склад: <b>${w?esc(w.name):'не задан'}</b>${v?`<br>Курьер: ${esc(C.vDrv(v))}`:''}</div>
+ <div class="zpb"><button class="btn btn-sm" data-action="zone-sel" data-id="${z.id}">${MS.ic('cursor',13)} Выделить работы</button>${MS.edit()&&(v||w)&&fr.length?`<button class="btn btn-sm btn-primary" data-action="zone-assign" data-id="${z.id}">${MS.ic('zap',13)} Назначить</button>`:''}<button class="btn btn-sm btn-ghost" data-action="tab" data-tab="rules">${MS.ic('rules',13)} Настроить</button></div>`}
 function sync(){if(!map)return;syncMk();syncWh();syncRoutes();syncZones()}
 function setTool(t){tool=t;const e=U.$('#mtb');if(e)e.querySelectorAll('[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
  if(map){const c=U.$('#map');if(t==='cursor'){map.dragging.enable();map.doubleClickZoom.enable();c.classList.remove('draw')}else{map.dragging.disable();map.doubleClickZoom.disable();c.classList.add('draw');map.closePopup()}}}
@@ -186,16 +204,30 @@ function initDraw(){const c=U.$('#map'),ll=e=>map.mouseEventToLatLng(e);
   MS.tabs.plan.setSel(ids,d.add);MS.toast(`Выделено: <b class="mono">${S.sel.size}</b>`,'info',{timeout:2200})};
  c.addEventListener('pointerup',fin,true);c.addEventListener('pointercancel',()=>{if(draw){try{map.removeLayer(draw.sh)}catch(_){}draw=null;setTool('cursor')}},true)}
 function cancelDraw(){if(!draw)return false;try{map.removeLayer(draw.sh)}catch(_){}draw=null;setTool('cursor');return true}
-function startPick(t,id){pick={t,id};const tx=U.$('#phintTx');if(tx)tx.textContent=t==='wh'?'Кликните по карте — координаты склада':'Кликните по карте — координаты точки';
- U.$('#phint').classList.add('show');map&&map.getContainer().classList.add('pick');
+function startPick(t,id){
+ pick={t,id};
+ const tx=U.$('#phintTx');
+ if(tx)tx.textContent=t==='wh'?'Кликните по карте — координаты склада':'Кликните по карте — новые координаты точки. Полигоны не мешают.';
+ U.$('#phint').classList.add('show');
+ if(map){map.getContainer().classList.add('pick');map.closePopup();map.doubleClickZoom.disable()}
  if(t==='wh')U.$('#modal').classList.add('pick');else U.$('#drawer').classList.add('ph');
- document.body.classList.remove('jo2','fo');closePopups()}
-function cancelPick(){pick=null;const p=U.$('#phint');if(p)p.classList.remove('show');map&&map.getContainer().classList.remove('pick');
- U.$('#modal').classList.remove('pick');U.$('#drawer').classList.remove('ph')}
-async function finishPick(ll){const p=pick;cancelPick();if(!p)return;const lat=+ll.lat.toFixed(6),lng=+ll.lng.toFixed(6);
+ document.body.classList.remove('jo2','fo');
+}
+function cancelPick(){
+ pick=null;
+ const p=U.$('#phint');if(p)p.classList.remove('show');
+ if(map){map.getContainer().classList.remove('pick');if(tool==='cursor')map.doubleClickZoom.enable()}
+ U.$('#modal').classList.remove('pick');U.$('#drawer').classList.remove('ph');
+}
+async function finishPick(ll){
+ const p=pick;cancelPick();if(!p)return;
+ const lat=+ll.lat.toFixed(6),lng=+ll.lng.toFixed(6);
  if(p.t==='wh'){const a=U.$('#whLat'),b=U.$('#whLng');if(a)a.value=lat;if(b)b.value=lng;MS.toast('Координаты склада заданы — сохраните','ok');return}
- const j=MS.job(p.id);if(!j)return;const bf=MS.snap(['jobs'],{jobs:[p.id]});j.lat=lat;j.lng=lng;MS.render();MS.tabs.plan.openDrawer(p.id);
- try{await MS.db.saveJobs([j]);MS.pushU('координаты',bf);MS.toast('Координаты заданы','ok')}catch(e){MS.errT('Не сохранено',e)}}
+ const j=MS.job(p.id);if(!j)return;
+ const bf=MS.snap(['jobs'],{jobs:[p.id]});
+ j.lat=lat;j.lng=lng;C.stopsCache.clear();MS.render();MS.tabs.plan.openDrawer(p.id);
+ try{await MS.db.saveJobs([j]);MS.pushU('координаты',bf);MS.toast('Координаты точки обновлены','ok',{action:{label:'Отменить',fn:MS.undo}});refresh();ping(C.gkey(j))}
+ catch(e){MS.errT('Не сохранено',e)}}
 function fitAll(){if(!map)return;const pts=visibleJobs().map(j=>[j.lat,j.lng]);
  S.warehouses.filter(MS.hasC).forEach(w=>pts.push([w.lat,w.lng]));
  zLs.forEach(g=>{try{const b=g.getBounds();if(b.isValid())pts.push([b.getSouth(),b.getWest()],[b.getNorth(),b.getEast()])}catch(_){}});
@@ -227,7 +259,7 @@ async function geocode(list){if(!MS.guard())return;if(geoRun){MS.toast('Уже �
  geoRun=true;geoStop=false;const h=MS.toast(`Геокодирование 0/${t.length}`,'info',{timeout:0,action:{label:'Стоп',fn:()=>{geoStop=true}}});
  let okc=0,fail=0;const bf=MS.snap(['jobs'],{jobs:t.map(j=>j.id)});
  for(let i=0;i<t.length&&!geoStop;i++){const j=t[i];h.update(`Геокодирование ${i+1}/${t.length}<small>${esc(j.address)}</small>`);
-  const r=await geoOne(j.address);if(r){j.lat=r.lat;j.lng=r.lng;okc++;syncMk();MS.render();try{await MS.db.saveJobs([j])}catch(_){}}else fail++;
+  const r=await geoOne(j.address);if(r){j.lat=r.lat;j.lng=r.lng;okc++;C.stopsCache.clear();syncMk();MS.render();try{await MS.db.saveJobs([j])}catch(_){}}else fail++;
   if(i<t.length-1&&!geoStop)await new Promise(s=>setTimeout(s,r&&r.via==='nom'?1150:260))}
  geoRun=false;h.close();refresh();MS.render();if(okc){fitAll();MS.pushU('геокодирование',bf);MS.db.log('data','Геокодировано: '+okc)}
  MS.toast(`Геокодировано: ${okc}${fail?`, не найдено ${fail}`:''}`,okc?'ok':'warn')}
@@ -245,5 +277,5 @@ MS.act('veh-fit',el=>fitVeh(el.dataset.id));
 MS.act('zone-fit',el=>fitZone(el.dataset.id));
 MS.act('wh-fit',el=>fitWh(el.dataset.id));
 return{init,ready,resize,sync,refresh,invalidate,applyBase,buildTB,setTool,cancelDraw,startPick,cancelPick,picking:()=>pick&&pick.t,
- closeBase:()=>{bmO=false;const e=U.$('#bmpop');if(e)e.classList.remove('open');buildTB()},closePopups,fitAll,fitVeh,fitZone,fitWh,fitFeatures,geocode,geoOne,osrm,got,tool:()=>tool,visibleJobs};
+ closeBase:()=>{bmO=false;const e=U.$('#bmpop');if(e)e.classList.remove('open');buildTB()},closePopups,fitAll,fitVeh,fitZone,fitWh,fitFeatures,ping,geocode,geoOne,osrm,got,tool:()=>tool,visibleJobs};
 })();
