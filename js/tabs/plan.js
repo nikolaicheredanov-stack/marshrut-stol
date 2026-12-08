@@ -1,4 +1,4 @@
-/* Вкладка «Планирование»: работы, фильтры, окна, тяжёлые, назначение, карточка, импорт, экспорт, печать */
+/* Вкладка «Планирование»: работы, фильтры, проблемные точки, окна, тяжёлые, назначение, карточка, импорт, экспорт, печать */
 (function(){
 'use strict';
 const {S,U,D}=MS;
@@ -7,6 +7,8 @@ const C=MS.calc,ic=MS.ic;
 let drId=null,drNew=false,drU=false,drT=null,pend=null,pSt={};
 
 /* ─────────── выборка работ ─────────── */
+const outside=j=>MS.hasC(j)&&!C.zoneOf(j);
+const problem=j=>!MS.hasC(j)||outside(j);
 function visJobs(){
  const f=S.f,q=f.q.trim().toLowerCase();
  const arr=S.jobs.filter(j=>{
@@ -14,6 +16,8 @@ function visJobs(){
   if(f.status==='free'&&j.vehicleId)return false;
   if(f.status==='assigned'&&!j.vehicleId)return false;
   if(f.status==='nocoord'&&MS.hasC(j))return false;
+  if(f.status==='outside'&&!outside(j))return false;
+  if(f.status==='problem'&&!problem(j))return false;
   if(f.status==='pallet'&&num(j.pallets)<=0)return false;
   if(f.vehicle!=='all'&&j.vehicleId!==f.vehicle)return false;
   if(S.set.heavy==='only'&&!C.heavy(j))return false;
@@ -59,13 +63,15 @@ function mount(sec){
     <div class="swrap">${ic('search',15)}<input type="search" id="q" data-input="q" placeholder="Поиск: документ, клиент, адрес, товар…"><button id="sclear" data-action="search-clear" title="Очистить">${ic('x',13)}</button></div>
     <div class="heavy"><span class="hv-t">${ic('weight',12)} Тяжёлые <b id="hvN">0</b></span>
      <span class="hv-b">
-      <button class="hvb" data-action="heavy-mode" data-m="hide" title="Скрыть тяжёлые точки с карты">Скрыть с карты</button>
-      <button class="hvb" data-action="heavy-mode" data-m="only" title="Показать только тяжёлые">Только они</button>
-      <button class="hvb on" data-action="heavy-mode" data-m="all">Показать все</button>
+      <button class="hvb" data-action="heavy-mode" data-m="hide" title="Скрыть тяжёлые точки с карты">Скрыть</button>
+      <button class="hvb" data-action="heavy-mode" data-m="only" title="Показать только тяжёлые">Показать</button>
+      <button class="hvb on" data-action="heavy-mode" data-m="all" title="Показать все работы">Все</button>
      </span></div>
+    <div class="prob" id="probBox"><span class="pb-t">${ic('alert',12)} Вне зон <b id="pbOut">0</b> <span class="sep">·</span> Без координат <b id="pbNo">0</b></span>
+     <span class="pb-b"><button class="hvb" data-action="prob-toggle" id="pbBtn" title="Показать списком точки вне полигонов и без координат">Показать списком</button></span></div>
     <div class="frow">
      <select data-filter="type" id="fType"><option value="all">Все типы</option><option value="delivery">↓ Накладные</option><option value="pickup">↑ Сборы</option></select>
-     <select data-filter="status" id="fStatus"><option value="all">Все статусы</option><option value="free">Не назначенные</option><option value="assigned">Назначенные</option><option value="nocoord">Без координат</option><option value="pallet">С паллетами</option></select>
+     <select data-filter="status" id="fStatus"><option value="all">Все статусы</option><option value="free">Не назначенные</option><option value="assigned">Назначенные</option><option value="outside">Вне полигонов</option><option value="nocoord">Без координат</option><option value="problem">Проблемные точки</option><option value="pallet">С паллетами</option></select>
     </div>
     <div class="frow3">
      <select data-filter="sort" id="fSort"><option value="doc">По документу</option><option value="client">По клиенту</option><option value="address">По адресу</option><option value="weight">По весу</option><option value="window">По окну</option><option value="pallets">По паллетам</option></select>
@@ -97,15 +103,15 @@ function mount(sec){
    <div id="sbar" class="mov"><span class="sn" id="scount"></span><span class="sm" id="smeta"></span><select id="asgM"></select>
     <button class="btn btn-sm btn-primary" data-action="bulk-assign" data-src="m" data-edit>Назначить</button>
     <button class="btn btn-sm btn-ghost" data-action="bulk-unassign" data-edit>Снять</button>
-    <button class="btn btn-sm btn-danger" data-action="bulk-delete" data-edit title="Удалить выбранные">${ic('trash',13)}</button>
-    <button class="btn btn-sm btn-ghost" data-action="sel-clear">✕</button></div>
+    <button class="btn btn-sm btn-danger btn-icon" data-action="bulk-delete" data-edit title="Удалить выбранные">${ic('trash',15)}</button>
+    <button class="btn btn-sm btn-ghost btn-icon" data-action="sel-clear" title="Сбросить выбор">✕</button></div>
    <div id="legend" class="mov">
     <div class="lgr"><span class="lgw"></span> Склад · начало рейса</div>
-    <div class="lgr"><span class="lgd d">↓</span> Накладная · доставка</div>
-    <div class="lgr"><span class="lgd p">↑</span> Заказ · сбор</div>
+    <div class="lgr"><span class="lgd d">↓</span> Доставка · накладная</div>
+    <div class="lgr"><span class="lgd p">↑</span> Сбор · заказ</div>
     <div class="lgr"><span class="lgh"></span> Тяжёлая работа</div>
     <div class="lgr"><svg width="17" height="8"><line x1="1" y1="4" x2="16" y2="4" stroke="var(--accent)" stroke-width="2.5" class="flow"/></svg> Маршрут</div>
-    <div class="lgr"><span class="lgz"></span> Полигон · имя из description</div>
+    <div class="lgr"><span class="lgz"></span> Полигон зоны</div>
     <div class="lgr lgp" id="prov"><i class="pvd load"></i> MapTiler…</div></div>
    <div id="coords" class="mov mono">55.751244, 37.618423</div>
    <div id="mdrop"><span>Отпустите файл — загрузим полигоны GeoJSON</span></div>
@@ -127,7 +133,6 @@ function mount(sec){
  $('#fJobs').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importFile(f)});
  $('#fProj').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   const r=new FileReader();r.onload=()=>{try{loadProj(JSON.parse(String(r.result)))}catch(_){MS.toast('Некорректный файл проекта','danger')}};r.readAsText(f)});
- /* GeoJSON слушает вкладка «Правила»; пока она не собрана — обрабатываем здесь */
  $('#fGeo').addEventListener('change',e=>{
   if(MS.defs.rules&&MS.defs.rules.built)return;
   const f=e.target.files[0];e.target.value='';if(f)MS.tabs.rules.loadGeo(f)});
@@ -152,7 +157,13 @@ function renderStats(){
  $('#stats').innerHTML=it.map(x=>`<span class="stat ${x.c} ${pSt[x.k]!==undefined&&pSt[x.k]!==x.h?'bump':''}">${ic(x.i,13)} ${x.h}</span>`).join('');
  it.forEach(x=>{pSt[x.k]=x.h});
  $('#hvN').textContent=hv;
- $$('.hvb').forEach(b=>b.classList.toggle('on',b.dataset.m===S.set.heavy));
+ $$('.heavy .hvb').forEach(b=>b.classList.toggle('on',b.dataset.m===S.set.heavy));
+ const out=S.jobs.filter(outside).length,noc=S.jobs.filter(j=>!MS.hasC(j)).length;
+ $('#pbOut').textContent=out;$('#pbNo').textContent=noc;
+ const active=S.f.status==='problem';
+ $('#probBox').classList.toggle('on',active||S.f.status==='outside');
+ const pb=$('#pbBtn');pb.classList.toggle('on',active);
+ pb.textContent=active?'Показать все':'Показать списком';
  $('#jtg').innerHTML=`${ic('box',15)} <span class="bn">${S.jobs.filter(j=>!j.vehicleId).length}</span>`;
  $('#ftg').innerHTML=`${ic('truck',15)} <span class="bn">${S.vehicles.length}</span>`;
 }
@@ -171,7 +182,7 @@ function renderList(){
   return;
  }
  b.innerHTML=arr.map(j=>{
-  const v=C.vOf(j),s=S.sel.has(j.id);
+  const v=C.vOf(j),s=S.sel.has(j.id),nc=!MS.hasC(j),ou=outside(j);
   return `<div class="job ${s?'sel':''} ${C.heavy(j)?'hv':''}" data-id="${j.id}" data-action="row-sel" draggable="${MS.edit()}" title="Клик — выбрать · двойной — карточка">
    <input type="checkbox" data-change="sel-check" data-id="${j.id}" ${s?'checked':''}>
    <span class="jt ${j.type}" title="${D.TYPE[j.type].l}">${D.TYPE[j.type].g}</span>
@@ -179,7 +190,7 @@ function renderList(){
     <div class="jl1"><span class="jd">${esc(j.doc)}</span>
      ${v?`<span class="jv" style="--vc:${v.color}" title="${esc(v.name)}"><i></i>№${C.ord(j)}</span>`:''}
      ${j.windowFrom?`<span class="jw">${esc(j.windowFrom)}–${esc(j.windowTo)}</span>`:''}
-     ${!MS.hasC(j)?'<span class="jnc">нет коорд.</span>':''}</div>
+     ${nc?'<span class="jnc">нет коорд.</span>':''}${ou?'<span class="jout">вне зон</span>':''}</div>
     <div class="jcl">${esc(j.client||j.contact||'—')}</div>
     <div class="ja">${esc(j.address)}</div>
     <div class="jmt">${fI(j.pieces)} мест · ${fI(j.pallets)} пал · ${fI(j.weight)} кг${C.vol(j)?` · ${f1(C.vol(j))} м³`:''}</div>
@@ -355,7 +366,9 @@ function openDrawer(id){
   <button class="btn btn-icon btn-sm btn-ghost" data-action="drawer-close" title="Закрыть (Esc)">${ic('x',15)}</button></div>
  <div class="db">
   ${ro?'<div class="hint2">'+ic('eye',14)+'<span>Режим просмотра: поля только для чтения.</span></div>':''}
-  ${C.heavy(j)?`<div class="hint2" style="border-color:color-mix(in srgb,var(--coral) 45%,transparent)">${ic('weight',14)}<span>Тяжёлая работа: расч. вес ${fI(C.chg(j))} кг, паллет ${fI(j.pallets)}</span></div>`:''}
+  ${C.heavy(j)?`<div class="hint2" style="border-color:color-mix(in srgb,var(--pt-h) 45%,transparent)">${ic('weight',14)}<span>Тяжёлая работа: расч. вес ${fI(C.chg(j))} кг, паллет ${fI(j.pallets)}</span></div>`:''}
+  ${!drNew&&!MS.hasC(j)?`<div class="hint2" style="border-color:color-mix(in srgb,var(--warn) 45%,transparent)">${ic('alert',14)}<span>Координаты не определены — работа не попадает ни в один полигон.</span></div>`:''}
+  ${!drNew&&outside(j)?`<div class="hint2" style="border-color:color-mix(in srgb,var(--violet) 45%,transparent)">${ic('poly',14)}<span>Точка вне всех полигонов — склад обслуживания по географии не определяется.</span></div>`:''}
   <div class="seg">
    <button data-action="type-seg" data-t="delivery" class="${j.type==='delivery'?'od':''}" ${ro?'disabled':''}>↓ Накладная</button>
    <button data-action="type-seg" data-t="pickup" class="${j.type==='pickup'?'op':''}" ${ro?'disabled':''}>↑ Заказ</button></div>
@@ -656,7 +669,7 @@ async function impOK(){
 
 /* ─────────── экспорт и проект ─────────── */
 function expCSV(){
- const h=['Тип','Документ','Клиент','Контакт','Телефон','Адрес','Широта','Долгота','Мест','Паллет','Вес','Объёмный вес','Длина','Ширина','Высота','Окно с','Окно до','Товар','Машина','Водитель','Склад','Полигон','Склад полигона','№'];
+ const h=['Тип','Документ','Клиент','Контакт','Телефон','Адрес','Широта','Долгота','Мест','Паллет','Вес','Объёмный вес','Длина','Ширина','Высота','Окно с','Окно до','Товар','Машина','Водитель','Склад','Полигон','Склад полигона','Статус точки','№'];
  const L=[h.join(';')];
  const ordered=[...S.jobs].sort((a,b)=>{
   const va=a.vehicleId?S.vehicles.findIndex(v=>v.id===a.vehicleId):999;
@@ -665,9 +678,10 @@ function expCSV(){
  });
  ordered.forEach(j=>{
   const v=C.vOf(j),d=v?C.depot(v):null,z=C.zoneOf(j),zw=z&&z.warehouseId?MS.wh(z.warehouseId):null;
+  const st=!MS.hasC(j)?'без координат':(outside(j)?'вне полигонов':'в полигоне');
   L.push([D.TYPE[j.type].s,j.doc,j.client,j.contact,j.phone,j.address,j.lat??'',j.lng??'',j.pieces,j.pallets,
    j.weight,j.volWeight,j.len,j.wid,j.hei,j.windowFrom,j.windowTo,j.cargo,
-   v?v.name:'',v?C.vDrv(v):'',d?d.name:'',z?z.name:'',zw?zw.name:'',v?C.ord(j):'']
+   v?v.name:'',v?C.vDrv(v):'',d?d.name:'',z?z.name:'',zw?zw.name:'',st,v?C.ord(j):'']
    .map(c=>{const s=String(c??'');return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}).join(';'));
  });
  dl(`plan-${iso()}.csv`,'\uFEFF'+L.join('\r\n'),'text/csv;charset=utf-8');
@@ -796,8 +810,8 @@ function routeSVG(v){
  let n='';
  if(d){const x=X(d),y=Y(d);
   n+=`<rect x="${x-11}" y="${y-11}" width="22" height="22" rx="5" fill="#E6F4F8" stroke="#0E7490" stroke-width="2.4"/><text x="${x}" y="${y+4}" text-anchor="middle" font-size="10" font-weight="800" fill="#0E7490">С</text><text x="${x}" y="${y-15}" text-anchor="middle" font-size="8" font-weight="800" fill="#0E7490">СКЛАД</text>`}
- n+=st.map((j,i)=>`<circle cx="${X(j)}" cy="${Y(j)}" r="10" fill="#fff" stroke="${C.heavy(j)?'#C22B45':col}" stroke-width="${C.heavy(j)?3:2.4}"/><text x="${X(j)}" y="${Y(j)+3.5}" text-anchor="middle" font-size="10" font-weight="700">${i+1}</text>`).join('');
- return `<figure class="psc"><svg viewBox="0 0 ${W} ${H}" width="100%"><path d="${path}" fill="none" stroke="${col}" stroke-width="2.4"/>${n}</svg><figcaption>Схема условная, без масштаба. С — склад, красная обводка — тяжёлая работа.</figcaption></figure>`;
+ n+=st.map((j,i)=>`<circle cx="${X(j)}" cy="${Y(j)}" r="10" fill="${j.type==='pickup'?'#86ADD8':'#E0904A'}" stroke="${C.heavy(j)?'#C22B45':'#fff'}" stroke-width="${C.heavy(j)?3:1.6}"/><text x="${X(j)}" y="${Y(j)+3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#12181F">${i+1}</text>`).join('');
+ return `<figure class="psc"><svg viewBox="0 0 ${W} ${H}" width="100%"><path d="${path}" fill="none" stroke="${col}" stroke-width="2.4"/>${n}</svg><figcaption>Схема условная, без масштаба. С — склад, цвет точки — тип работы, красная обводка — тяжёлая.</figcaption></figure>`;
 }
 function sheets(ids,sc){
  const date=dRu(),u=S.me;
@@ -827,7 +841,7 @@ function sheets(ids,sc){
      <td class="n">${j.windowFrom?esc(j.windowFrom)+'–'+esc(j.windowTo):'—'}</td>
      <td class="n">${j.pieces}/${j.pallets}</td><td class="n">${fI(j.weight)}/${fI(j.volWeight)}</td>
      <td class="n">${C.dims(j)||'—'}</td>
-     <td>${esc(j.cargo)||'—'}${z?`<br><i style="color:#5A6474">${esc(z.name)}${zw?' ← '+esc(zw.name):''}</i>`:''}</td><td></td></tr>`;
+     <td>${esc(j.cargo)||'—'}${z?`<br><i style="color:#5A6474">${esc(z.name)}${zw?' ← '+esc(zw.name):''}</i>`:'<br><i style="color:#C22B45">вне полигонов</i>'}</td><td></td></tr>`;
    }).join('')}</tbody>
    <tfoot><tr><td colspan="5">ИТОГО</td><td class="n">${L.pieces}/${L.pallets}</td><td class="n">${fI(L.weight)}</td>
     <td class="n">${f1(L.volume)} м³</td><td colspan="2">Расч. вес: ${fI(L.charge)} кг</td></tr></tfoot></table>
@@ -984,6 +998,12 @@ MS.act('filters-reset',()=>{
  S.set.heavy='all';MS.render();MS.db.saveSet();
 });
 MS.act('heavy-mode',el=>{S.set.heavy=el.dataset.m;renderStats();renderList();renderSel();MS.geo.sync();MS.db.saveSet()});
+MS.act('prob-toggle',()=>{
+ S.f.status=S.f.status==='problem'?'all':'problem';
+ renderFilters();renderStats();renderList();renderSel();
+ const n=visJobs().length;
+ MS.toast(S.f.status==='problem'?`Проблемные точки: <b class="mono">${n}</b><small>вне полигонов и без координат</small>`:'Показаны все работы','info',{timeout:3200});
+});
 MS.act('time-apply',()=>{
  S.f.twFrom=tm($('#twFrom').value)??0;
  S.f.twTo=tm($('#twTo').value)??1439;
@@ -1004,7 +1024,7 @@ MS.act('view-save-confirm',async()=>{
 });
 MS.act('view-apply',el=>{
  const v=S.views.find(x=>x.id===el.dataset.id);
- if(v){S.f={...v.f};renderFilters();renderList();renderSel();renderViews()}
+ if(v){S.f={...v.f};renderFilters();renderStats();renderList();renderSel();renderViews()}
 });
 MS.act('view-del',async el=>{
  S.views=S.views.filter(x=>x.id!==el.dataset.id);renderViews();
