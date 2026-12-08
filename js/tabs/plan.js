@@ -114,7 +114,7 @@ function mount(sec){
     <div class="lgr"><span class="lgd p">↑</span> Сбор · заказ</div>
     <div class="lgr"><span class="lgd mx">⇅</span> Сбор и доставка в точке</div>
     <div class="lgr"><span class="lgh"></span> Тяжёлая работа</div>
-    <div class="lgr"><span class="lgc">×3</span> Несколько работ в точке</div>
+    <div class="lgr"><span class="lgc">4</span> Работ в точке · цвет бейджа = машина</div>
     <div class="lgr"><svg width="17" height="8"><line x1="1" y1="4" x2="16" y2="4" stroke="var(--accent)" stroke-width="2.5" class="flow"/></svg> Маршрут</div>
     <div class="lgr"><span class="lgz"></span> Полигон зоны</div>
     <div class="lgr lgp" id="prov"><i class="pvd load"></i> MapTiler…</div></div>
@@ -202,7 +202,7 @@ function groupRow(g){
   <input type="checkbox" data-change="sel-check" data-ids="${ids}" ${all?'checked':''} ${some?'data-part="1"':''}>
   <span class="jt ${g.type}" title="${g.mixed?'Сбор и доставка':D.TYPE[g.type].l}">${g.mixed?'⇅':D.TYPE[g.type].g}</span>
   <div class="jm">
-   <div class="jl1"><span class="jcnt">×${g.n}</span><span class="jd">${docs}</span>
+   <div class="jl1"><span class="jcnt">${g.n}</span><span class="jd">${docs}</span>
     ${veh?`<span class="jv" style="--vc:${veh.color}" title="${esc(veh.name)}"><i></i>${esc(C.vDrv(veh).split(' ')[0])}</span>`:(g.assigned?`<span class="jv"><i></i>${g.assigned}/${g.n}</span>`:'')}
     ${g.wFrom!=null?`<span class="jw">${mt(g.wFrom)}–${mt(g.wTo)}</span>`:''}
     ${ou?'<span class="jout">вне зон</span>':''}</div>
@@ -931,9 +931,9 @@ function routeSVG(v,merged){
  n+=nodes.map((g,i)=>{
   const x=X(g),y=Y(g),fill=g.mixed?'#B49BD8':(g.type==='pickup'?'#86ADD8':'#E0904A');
   const ring=g.heavy?'#C22B45':'#fff';
-  return `<circle cx="${x}" cy="${y}" r="10" fill="${fill}" stroke="${ring}" stroke-width="${g.heavy?3:1.6}"/><text x="${x}" y="${y+3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#12181F">${i+1}</text>${g.n>1?`<rect x="${x+6}" y="${y-17}" width="18" height="12" rx="6" fill="#14181F"/><text x="${x+15}" y="${y-8}" text-anchor="middle" font-size="8" font-weight="800" fill="#fff">×${g.n}</text>`:''}`;
+  return `<circle cx="${x}" cy="${y}" r="10" fill="${fill}" stroke="${ring}" stroke-width="${g.heavy?3:1.6}"/><text x="${x}" y="${y+3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#12181F">${i+1}</text>${g.n>1?`<rect x="${x-24}" y="${y-17}" width="16" height="12" rx="6" fill="#14181F"/><text x="${x-16}" y="${y-8}" text-anchor="middle" font-size="8" font-weight="800" fill="#fff">${g.n}</text>`:''}`;
  }).join('');
- return `<figure class="psc"><svg viewBox="0 0 ${W} ${H}" width="100%"><path d="${path}" fill="none" stroke="${col}" stroke-width="2.4"/>${n}</svg><figcaption>Схема условная. С — склад, цвет точки — тип работы, ×N — несколько работ в точке, красная обводка — тяжёлая.</figcaption></figure>`;
+ return `<figure class="psc"><svg viewBox="0 0 ${W} ${H}" width="100%"><path d="${path}" fill="none" stroke="${col}" stroke-width="2.4"/>${n}</svg><figcaption>Схема условная. С — склад, цвет точки — тип работы, число слева — количество работ в точке, красная обводка — тяжёлая.</figcaption></figure>`;
 }
 function sheets(ids,sc,merged){
  const date=dRu(),u=S.me;
@@ -953,7 +953,7 @@ function sheets(ids,sc,merged){
    const dm=g.jobs.map(j=>C.dims(j)).filter(Boolean).join(', ')||'—';
    const cargo=[...new Set(g.jobs.map(j=>j.cargo).filter(Boolean))].join(', ')||'—';
    const glyph=g.mixed?'⇅':D.TYPE[g.type].g;
-   return `<tr class="${g.heavy?'hv':''} ${g.n>1?'grp':''}"><td class="n">${i+1}${g.n>1?`<br>×${g.n}`:''}</td>
+   return `<tr class="${g.heavy?'hv':''} ${g.n>1?'grp':''}"><td class="n">${i+1}${g.n>1?`<br>(${g.n})`:''}</td>
     <td><span class="n">${docs}</span> <span class="${g.type==='pickup'?'tp2':'td2'}">${glyph}</span><br>${clients}</td>
     <td>${esc(g.address)}</td><td>${phones||'—'}</td>
     <td class="n">${win}</td>
@@ -977,7 +977,7 @@ function sheets(ids,sc,merged){
    <tfoot><tr><td colspan="5">ИТОГО · ${gs.length} точек / ${st.length} работ</td><td class="n">${L.pieces}/${L.pallets}</td><td class="n">${fI(L.weight)}</td>
     <td class="n">${f1(L.volume)} м³</td><td colspan="2">Расч. вес: ${fI(L.charge)} кг</td></tr></tfoot></table>
    ${ov.length?`<div class="pwarn">⚠ Превышение лимита: ${ov.join(', ')}. Требуется согласование диспетчера.</div>`:''}
-   <div class="pn">Расчётный вес = max(вес, объёмный). Пробег включает подачу от склада${C.R().returnWh?' и возврат':''}. Время на точку: ${C.R().serviceMin} мин. Строки ×N объединяют несколько работ в одной точке.</div>
+   <div class="pn">Расчётный вес = max(вес, объёмный). Пробег включает подачу от склада${C.R().returnWh?' и возврат':''}. Время на точку: ${C.R().serviceMin} мин. Число в скобках — количество работ в одной точке.</div>
    <div class="psg"><div><div class="line"></div>Диспетчер (подпись / ФИО)</div><div><div class="line"></div>Маршрут принял: ${esc(C.vDrv(v))}</div><div><div class="line"></div>Рейс сдал / отметка</div></div>
    <div class="pf"><span>Маршрутный стол${MS.db.cloud()?' · Supabase':' · локально'}</span><span>${date} · лист ${idx+1} из ${ids.length}</span></div></div>`;
  }).join('');
