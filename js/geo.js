@@ -1,7 +1,8 @@
-/* Карта: подложка, точки, склады, полигоны, маршруты, OSRM, рамка/лассо, выбор координат, геокодирование */
+/* Карта: подложка, точки по типу работ, склады, полигоны, маршруты, OSRM, рамка/лассо, геокодирование */
 MS.geo=(function(){
 const {S,U,D}=MS,{esc,fI,f1,fD,hav,pip,shade,deb}=U,C=MS.calc;
 const MAP_KEY='ZAE5X25k4wZIZxszpEMp';
+const PT={delivery:'#E0904A',pickup:'#86ADD8'};
 const BM={night:{n:'Ночная',d:'Тёмные дороги',s:'streets-v2-dark',e:'png',p:'linear-gradient(135deg,#0E1626,#1B2B4A 55%,#22D3EE)'},
  data:{n:'Схема',d:'Минимум деталей',s:'dataviz-dark',e:'png',p:'linear-gradient(135deg,#0B1020,#141E36 60%,#8B7CFF)'},
  day:{n:'Дневная',d:'Светлая подложка',s:'streets-v2-light',e:'png',p:'linear-gradient(135deg,#FFF6EC,#F6E2CC 60%,#FF7A1A)'},
@@ -13,7 +14,8 @@ const mkM=new Map(),mkS=new Map(),mkV=new Map();let whSig='',zSig='',zLs=[];
 const osrm=new Map(),ctl=new Map(),got=new Map();
 const mc=c=>S.set.theme==='day'?shade(c,.78):c;
 const ready=()=>!!map;
-function prov(s){const e=U.$('#prov');if(!e)return;e.innerHTML=s==='ok'?'<i class="pvd ok"></i> MapTiler · ключ активен':s==='res'?'<i class="pvd warn"></i> Резервная подложка':s==='off'?'<i class="pvd warn"></i> Карта недоступна':'<i class="pvd load"></i> MapTiler…'}
+function prov(s){const e=U.$('#prov');if(!e)return;
+ e.innerHTML=s==='ok'?'<i class="pvd ok"></i> MapTiler · ключ активен':s==='res'?'<i class="pvd warn"></i> Резервная подложка':s==='off'?'<i class="pvd warn"></i> Карта недоступна':'<i class="pvd load"></i> MapTiler…'}
 function applyBase(id){if(!map)return;if(!BM[id])id='night';const c=BM[id];S.set.base=id;
  if(tB)map.removeLayer(tB);if(tO){map.removeLayer(tO);tO=null}ok=0;er=0;fell=false;clearTimeout(tmr);prov('load');
  tB=L.tileLayer(mtU(c.s,c.e),{tileSize:256,zoomOffset:0,minZoom:2,maxZoom:20,crossOrigin:true,attribution:MTA});
@@ -32,9 +34,8 @@ function buildTB(){const e=U.$('#mtb');if(!e)return;
  <button class="tb ${bmO?'tg':''}" data-action="base" title="Подложка">${MS.ic('map',18)}</button>
  <button class="tb ${S.set.wh?'tg':''}" data-action="tog-wh" title="Склады">${MS.ic('home',18)}</button>
  <button class="tb ${S.set.routes?'tg':''}" data-action="tog-routes" title="Маршруты">${MS.ic('route',18)}</button>
- <button class="tb ${S.set.zones?'tg':''}" data-action="tog-zones" title="Полигоны зон">${MS.ic('poly',18)}</button>
- <button class="tb ${S.set.zlab?'tg':''}" data-action="tog-zlab" title="Подписи полигонов">${MS.ic('tag',18)}</button>`;
- if(!map)e.querySelectorAll('.tb').forEach(b=>b.disabled=true)}
+ <button class="tb ${S.set.zones?'tg':''}" data-action="tog-zones" title="Полигоны зон">${MS.ic('poly',18)}</button>`;
+ if(!map)e.querySelectorAll('.tb').forEach(b=>{b.disabled=true})}
 function init(){if(map)return;if(typeof L==='undefined'){const f=U.$('#mfall');if(f)f.style.display='flex';prov('off');buildTB();return}
  map=L.map('map',{center:[55.751244,37.618423],zoom:9,zoomControl:false,maxZoom:20,minZoom:2});
  L.control.zoom({position:'topright'}).addTo(map);L.control.scale({metric:true,imperial:false,position:'bottomleft'}).addTo(map);
@@ -48,27 +49,64 @@ const closePopups=()=>map&&map.closePopup();
 const invalidate=()=>{whSig='';zSig=''};
 const refresh=()=>{invalidate();sync()};
 const mapHidden=j=>S.set.heavy==='hide'&&C.heavy(j);
-function mkHTML(j){const v=C.vOf(j),s=S.sel.has(j.id),o=C.ord(j);
- return `<div class="mk ${v?'on':''} ${s?'sel':''} ${C.heavy(j)?'hv':''}" style="--c:${v?mc(v.color):'#93A3C0'}">${D.TYPE[j.type].g}${v&&o?`<i class="mk-n">${o}</i>`:''}</div>`}
-function mkTip(j){const v=C.vOf(j),z=C.zoneOf(j),zw=z&&z.warehouseId?MS.wh(z.warehouseId):null;
- return `<b>${esc(j.doc)}</b> · <span class="ttd ${j.type}">${D.TYPE[j.type].s}</span>${C.heavy(j)?' · <span style="color:var(--coral)">тяжёлая</span>':''}<br><span class="ta">${esc(j.client||j.contact||'')}</span><br><span class="ta">${esc(j.address)}</span><br><span class="tm">${fI(j.pieces)} мест · ${fI(j.pallets)} пал · ${fI(j.weight)} кг${j.windowFrom?` · окно ${esc(j.windowFrom)}–${esc(j.windowTo)}`:''}${v?` · №${C.ord(j)}`:''}${z?`<br>Полигон: ${esc(z.name)}${zw?' ← '+esc(zw.name):''}`:''}</span>`}
+function mkHTML(j){
+ const v=C.vOf(j),s=S.sel.has(j.id),o=C.ord(j);
+ const badge=v&&o?`<i class="mk-n" style="--vc:${mc(v.color)}">${o}</i>`:'';
+ return `<div class="mk ${s?'sel':''} ${C.heavy(j)?'hv':''}" style="--c:${PT[j.type]||'#93A3C0'}">${D.TYPE[j.type].g}${badge}</div>`;
+}
+function mkTip(j){
+ const v=C.vOf(j),z=C.zoneOf(j),zw=z&&z.warehouseId?MS.wh(z.warehouseId):null;
+ const dash='<span class="tipDash">—</span>';
+ const cell=(l,val,full)=>`<div class="tipCell${full?' full':''}"><span class="tipLbl">${l}</span><span class="tipVal">${val}</span></div>`;
+ const cargo=`<span class="mono">${fI(j.pieces)} мест · ${fI(j.pallets)} пал · ${fI(j.weight)} кг</span>`;
+ const win=j.windowFrom?`<span class="mono">${esc(j.windowFrom)}–${esc(j.windowTo)}</span>`:dash;
+ const poly=z?esc(z.name)+(zw?` <span class="tipWh">← ${esc(zw.name)}</span>`:''):dash;
+ return `<div class="tipWrap">
+  <div class="tipHead"><b>${esc(j.doc)}</b><span class="ttd ${j.type}">${D.TYPE[j.type].g} ${D.TYPE[j.type].s}</span>
+   ${C.heavy(j)?'<span class="tipHeavy">тяжёлая</span>':''}
+   ${v?`<span class="tipVeh" style="--vc:${mc(v.color)}">№${C.ord(j)} · ${esc(v.name)}</span>`:''}</div>
+  <div class="tipGrid">
+   ${cell('Клиент',esc(j.client||'')||dash)}
+   ${cell('Телефон',j.phone?`<span class="mono">${esc(j.phone)}</span>`:dash)}
+   ${cell('Временное окно',win)}
+   ${cell('Груз',cargo)}
+   ${cell('Адрес',esc(j.address),true)}
+   ${cell('Товар',esc(j.cargo||'')||dash)}
+   ${cell('Полигон и склад',poly)}
+  </div></div>`;
+}
 function syncMk(){if(!map)return;const alive=new Set();
- S.jobs.forEach(j=>{if(!MS.hasC(j)||mapHidden(j)||(S.set.heavy==='only'&&!C.heavy(j))){const m=mkM.get(j.id);if(m){mL.removeLayer(m);mkM.delete(j.id);mkS.delete(j.id)}return}
-  alive.add(j.id);const v=C.vOf(j),s=S.sel.has(j.id),o=C.ord(j),sg=[j.type,j.lat,j.lng,v?v.id+v.color:'-',s,o,C.heavy(j),S.set.theme].join('|');let m=mkM.get(j.id);
-  if(!m){m=L.marker([j.lat,j.lng],{icon:L.divIcon({className:'',html:mkHTML(j),iconSize:[26,26],iconAnchor:[13,13]}),riseOnHover:true,keyboard:false});
+ S.jobs.forEach(j=>{
+  if(!MS.hasC(j)||mapHidden(j)||(S.set.heavy==='only'&&!C.heavy(j))){
+   const m=mkM.get(j.id);if(m){mL.removeLayer(m);mkM.delete(j.id);mkS.delete(j.id)}return}
+  alive.add(j.id);
+  const v=C.vOf(j),s=S.sel.has(j.id),o=C.ord(j);
+  const sg=[j.type,j.lat,j.lng,v?v.id+v.color:'-',s,o,C.heavy(j),S.set.theme,j.client,j.phone,j.windowFrom,j.windowTo].join('|');
+  let m=mkM.get(j.id);
+  if(!m){
+   m=L.marker([j.lat,j.lng],{icon:L.divIcon({className:'',html:mkHTML(j),iconSize:[26,26],iconAnchor:[13,13]}),riseOnHover:true,keyboard:false});
    m.on('click',()=>{if(tool==='cursor'&&!pick)MS.tabs.plan.toggle(j.id)});
    m.on('dblclick',()=>{if(tool==='cursor'&&!pick)MS.tabs.plan.openDrawer(j.id)});
-   m.bindTooltip(mkTip(j),{className:'jtip',direction:'top',offset:[0,-14]});mL.addLayer(m);mkM.set(j.id,m);mkS.set(j.id,sg);mkV.set(j.id,v?v.id:null)}
-  else if(mkS.get(j.id)!==sg){m.setLatLng([j.lat,j.lng]);const pop=mkV.get(j.id)!==(v?v.id:null);
+   m.bindTooltip(mkTip(j),{className:'jtip',direction:'top',offset:[0,-15],opacity:1});
+   mL.addLayer(m);mkM.set(j.id,m);mkS.set(j.id,sg);mkV.set(j.id,v?v.id:null);
+  }else if(mkS.get(j.id)!==sg){
+   m.setLatLng([j.lat,j.lng]);
+   const pop=mkV.get(j.id)!==(v?v.id:null);
    m.setIcon(L.divIcon({className:'',html:mkHTML(j).replace('class="mk','class="mk'+(pop?' pop':'')),iconSize:[26,26],iconAnchor:[13,13]}));
-   m.setTooltipContent(mkTip(j));mkS.set(j.id,sg);mkV.set(j.id,v?v.id:null)}
-  m.setZIndexOffset(s?1000:v?500:0)});
+   m.setTooltipContent(mkTip(j));mkS.set(j.id,sg);mkV.set(j.id,v?v.id:null);
+  }
+  m.setZIndexOffset(s?1000:C.heavy(j)?600:400);
+ });
  [...mkM.keys()].forEach(i=>{if(!alive.has(i)){mL.removeLayer(mkM.get(i));mkM.delete(i);mkS.delete(i)}})}
 function syncWh(){if(!map)return;const sg=S.set.wh+S.set.theme+S.warehouses.map(w=>[w.id,w.lat,w.lng,w.color,w.status].join(':')).join('|');
  if(sg===whSig)return;whSig=sg;wL.clearLayers();if(!S.set.wh)return;
  S.warehouses.forEach(w=>{if(!MS.hasC(w))return;const c=mc(w.color);
   const m=L.marker([w.lat,w.lng],{icon:L.divIcon({className:'',html:`<div class="whm ${w.status==='closed'?'closed':''}" style="--c:${c}">${MS.ic('home',16)}</div>`,iconSize:[30,30],iconAnchor:[15,15]}),zIndexOffset:800,keyboard:false});
-  m.bindTooltip(`<b>${esc(w.name)}</b><br><span class="ta">${esc(w.address)}</span><br><span class="tm">${esc(w.hours||'график не задан')} · полигонов: ${C.whZones(w.id).length}</span>`,{className:'jtip',direction:'top',offset:[0,-16]});
+  m.bindTooltip(`<div class="tipWrap"><div class="tipHead"><b>${esc(w.name)}</b><span class="ttd">СКЛАД</span></div>
+   <div class="tipGrid"><div class="tipCell full"><span class="tipLbl">Адрес</span><span class="tipVal">${esc(w.address)}</span></div>
+   <div class="tipCell"><span class="tipLbl">График</span><span class="tipVal">${esc(w.hours||'—')}</span></div>
+   <div class="tipCell"><span class="tipLbl">Полигонов · машин</span><span class="tipVal mono">${C.whZones(w.id).length} · ${C.whVehs(w.id).length}</span></div></div></div>`,
+   {className:'jtip',direction:'top',offset:[0,-17],opacity:1});
   m.bindPopup(()=>whPop(w),{maxWidth:300});wL.addLayer(m)})}
 function whPop(w){const zs=C.whZones(w.id),vs=C.whVehs(w.id);
  return `<div class="zpt"><i style="background:${w.color};border-radius:4px"></i>${esc(w.name)}</div><div class="zpm">${esc(w.address)}<br>${esc(w.hours||'график не задан')}${w.phone?' · '+esc(w.phone):''}<br>Полигонов: <b>${zs.length}</b> · машин: <b>${vs.length}</b> · точек: <b>${C.whStops(w.id)}</b>${w.status==='closed'?'<br><span style="color:var(--danger)">Склад закрыт</span>':''}</div>
@@ -90,15 +128,18 @@ function fetchOSRM(){if(!S.set.routes)return;S.vehicles.forEach(v=>{if(!v.showRo
   osrm.set(sg,{ll:r.geometry.coordinates.map(x=>[x[1],x[0]]),km:r.distance/1000,min:r.duration/60});
   if(C.sig(v)===sg){syncRoutes();MS.render()}}).catch(()=>{clearTimeout(t);got.delete(v.id)})})}
 function syncZones(){if(!map)return;
- const sg=S.set.zones+S.set.zlab+S.set.theme+S.zones.map(z=>[z.id,z.visible,z.vehicleId,z.warehouseId,z.color,z.name].join(':')).join('|')+'|'+S.warehouses.map(w=>w.id+w.name).join(',');
+ const sg=S.set.zones+S.set.theme+S.zones.map(z=>[z.id,z.visible,z.vehicleId,z.warehouseId,z.color,z.name].join(':')).join('|');
  if(sg===zSig)return;zSig=sg;zL.clearLayers();zLs=[];if(!S.set.zones)return;
- const f=S.set.theme==='day'?.14:.08,h=S.set.theme==='day'?.26:.18;
- S.zones.forEach(z=>{if(z.visible===false)return;const c=mc(z.color);
+ const f=S.set.theme==='day'?.04:.05,h=S.set.theme==='day'?.10:.12;
+ S.zones.forEach(z=>{
+  if(z.visible===false)return;
+  const c=mc(z.color);
   const g=L.geoJSON(z.geojson,{style:{color:c,weight:1.8,dashArray:'6 5',fillColor:c,fillOpacity:f},onEachFeature:(x,l)=>{
-   l.on('mouseover',()=>l.setStyle({fillOpacity:h,weight:2.6}));l.on('mouseout',()=>l.setStyle({fillOpacity:f,weight:1.8}));l.bindPopup(()=>zPop(z),{maxWidth:310})}});
+   l.on('mouseover',()=>l.setStyle({fillOpacity:h,weight:2.6}));
+   l.on('mouseout',()=>l.setStyle({fillOpacity:f,weight:1.8}));
+   l.bindPopup(()=>zPop(z),{maxWidth:310})}});
   zL.addLayer(g);zLs.push(g);
-  if(S.set.zlab){const ce=C.zCen(z),w=z.warehouseId?MS.wh(z.warehouseId):null;
-   if(ce)zL.addLayer(L.marker([ce.lat,ce.lng],{interactive:false,icon:L.divIcon({className:'zl-w',html:`<div class="zl" style="--zc:${c}"><i></i>${esc(z.name)}${w?`<b>← ${esc(w.name.split('·')[0].trim())}</b>`:'<b style="color:var(--warn)">склад?</b>'}</div>`,iconSize:[0,0]})}))}})}
+ })}
 function zPop(z){const ins=C.jZone(z),fr=ins.filter(j=>!j.vehicleId),v=z.vehicleId?MS.veh(z.vehicleId):null,w=z.warehouseId?MS.wh(z.warehouseId):null,src=U.polyName(z.props,null).src;
  return `<div class="zpt"><i style="background:${z.color}"></i>${esc(z.name)}</div>
  <div class="zpm">${z.layerName?esc(z.layerName)+' · ':''}полигон ${(z.fIndex??0)+1} · ≈ ${fI(C.zArea(z))} км²<br>Работ: <b>${ins.length}</b> · свободно: <b>${fr.length}</b> · паллет: <b>${fI(ins.reduce((s,j)=>s+U.num(j.pallets),0))}</b>${src?`<br><span style="color:var(--ink3)">имя из <span class="mono">${esc(src)}</span></span>`:''}${v?`<br>Курьер: ${esc(C.vDrv(v))}`:''}</div>
@@ -161,7 +202,7 @@ async function geoOne(a){const q=encodeURIComponent(a+', Россия');
  return null}
 async function geocode(list){if(!MS.guard())return;if(geoRun){MS.toast('Уже идёт геокодирование','info');return}
  const t=list.filter(j=>!MS.hasC(j)&&j.address);if(!t.length){MS.toast('Нет работ без координат','info');return}
- geoRun=true;geoStop=false;const h=MS.toast(`Геокодирование 0/${t.length}`,'info',{timeout:0,action:{label:'Стоп',fn:()=>geoStop=true}});
+ geoRun=true;geoStop=false;const h=MS.toast(`Геокодирование 0/${t.length}`,'info',{timeout:0,action:{label:'Стоп',fn:()=>{geoStop=true}}});
  let okc=0,fail=0;const bf=MS.snap(['jobs'],{jobs:t.map(j=>j.id)});
  for(let i=0;i<t.length&&!geoStop;i++){const j=t[i];h.update(`Геокодирование ${i+1}/${t.length}<small>${esc(j.address)}</small>`);
   const r=await geoOne(j.address);if(r){j.lat=r.lat;j.lng=r.lng;okc++;syncMk();MS.render();try{await MS.db.saveJobs([j])}catch(_){}}else fail++;
@@ -175,7 +216,6 @@ MS.act('fit-all',fitAll);
 MS.act('tog-routes',()=>{S.set.routes=!S.set.routes;buildTB();syncRoutes();MS.db.saveSet()});
 MS.act('tog-zones',()=>{S.set.zones=!S.set.zones;buildTB();zSig='';syncZones();MS.db.saveSet()});
 MS.act('tog-wh',()=>{S.set.wh=!S.set.wh;buildTB();whSig='';syncWh();MS.db.saveSet()});
-MS.act('tog-zlab',()=>{S.set.zlab=!S.set.zlab;buildTB();zSig='';syncZones();MS.db.saveSet()});
 MS.act('hint-close',()=>{S.set.hint=true;U.$('#hint').classList.add('hide');MS.db.saveSet()});
 MS.act('pick-cancel',cancelPick);
 MS.act('geocode-all',()=>geocode(S.jobs));
