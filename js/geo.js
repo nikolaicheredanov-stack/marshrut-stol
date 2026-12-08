@@ -60,12 +60,8 @@ function mkHTML(g){
  if(g.n>1)cls.push('multi');
  const style=g.mixed?'':`--c:${PT[g.type]||'#93A3C0'}`;
  const glyph=g.mixed?'⇅':D.TYPE[g.type].g;
- let extra='';
- if(g.n>1)extra+=`<i class="mk-c">×${g.n}</i>`;
- if(g.vehicles.length===1&&g.orders.length){
-  const v=MS.veh(g.vehicles[0]);
-  if(v)extra+=`<i class="mk-n" style="--vc:${mc(v.color)}">${Math.min(...g.orders)}</i>`;
- }
+ const veh=g.vehicles.length===1?MS.veh(g.vehicles[0]):null;
+ let extra=`<i class="mk-c${g.n>1?' many':''}${veh?' veh':''}"${veh?` style="--bc:${mc(veh.color)}"`:''}>${g.n}</i>`;
  if(g.vehicles.length>1)extra+=`<span class="mk-vs">${g.vehicles.slice(0,4).map(id=>{const v=MS.veh(id);return `<i style="--vc:${v?mc(v.color):'#888'}"></i>`}).join('')}</span>`;
  return `<div class="${cls.join(' ')}" style="${style}">${glyph}${extra}</div>`;
 }
@@ -78,9 +74,9 @@ function mkTip(g){
  const assign=g.assigned===0?'не назначены':(g.assigned===g.n?(g.vehicles.length===1?esc((MS.veh(g.vehicles[0])||{}).name||''):`${g.vehicles.length} машины`):`${g.assigned} из ${g.n}`);
  const clients=g.clients.length?esc(g.clients.slice(0,3).join(', '))+(g.clients.length>3?` +${g.clients.length-3}`:''):dash;
  const phones=g.phones.length?`<span class="mono">${esc(g.phones.slice(0,2).join(', '))}</span>${g.phones.length>2?` +${g.phones.length-2}`:''}`:dash;
- const docs=g.docs.slice(0,6).map(d=>`<span class="docchip">${esc(d)}</span>`).join('')+(g.docs.length>6?`<span class="docchip more">+${g.docs.length-6}</span>`:'');
+ const docs=g.docs.slice(0,8).map(d=>`<span class="docchip">${esc(d)}</span>`).join(' ')+(g.docs.length>8?` <span class="docchip more">+${g.docs.length-8}</span>`:'');
  const head=g.n>1
-  ? `<b>${esc(g.address)}</b><span class="tipCount">×${g.n} работ</span>`
+  ? `<b>${esc(g.address)}</b><span class="tipCount">${g.n} работ</span>`
   : `<b>${esc(g.docs[0])}</b><span class="ttd ${g.type}">${D.TYPE[g.type].g} ${D.TYPE[g.type].s}</span>`;
  return `<div class="tipWrap">
   <div class="tipHead">${head}${g.heavy?'<span class="tipHeavy">тяжёлая</span>':''}
